@@ -41,6 +41,24 @@ PATCHES = [
     ("javaGetDateString -> malloc_z", 0x17F03E, "def6eaeb", "fff7bffd"),
     ("javaGetBuffer@0x17f1c0 -> malloc_z", 0x17F20C, "def602eb", "fff7d8fc"),
     ("javaGetString -> malloc_z", 0x17F634, "def6eee8", "fff7c4fa"),
+
+    # 4. Additional Scudo 48-byte / UTF-8 off-by-one malloc_z fixes
+    ("javaMD5String -> malloc_z", 0x17F2FC, "def68aea", "fff760fc"),
+    ("javaMD5Data -> malloc_z", 0x17F7C2, "def628e8", "fff7fdf9"),
+    ("StringUtil::stringFromUtf8 -> malloc_z", 0x143422, "1af7f8e9", "3bf0cdfb"),
+
+    # 5. Offline map support: allow GameStateMap::updateList to display populated FriendData cafes
+    ("GameStateMap::updateList offline bypass", 0x0C4CE2, "36e2", "00bf"),
+
+    # 6. Guard clearEnemyData in GameStateRaid::layoutState for synthetic random raids (idx >= 50)
+    (
+        "clearEnemyData_guard in javaFiksuPromptForRating",
+        0x17DE40,
+        "f0b504460d4616461f46",
+        "322800d3704745f71bb9",
+    ),
+    ("GameStateRaid::layoutState -> clearEnemyData_guard (1)", 0x0CE062, "f5f70df8", "aff0edfe"),
+    ("GameStateRaid::layoutState -> clearEnemyData_guard (2)", 0x0CE32C, "f4f7a8fe", "aff088fd"),
 ]
 
 

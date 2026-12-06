@@ -1944,17 +1944,6 @@
 
     const/4 v0, 0x1
 
-    const-string v1, "globalData.dat"
-
-    invoke-virtual {v1, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-
-    move-result v1
-
-    if-eqz v1, :cond_skip_bonus
-
-    invoke-static {}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->grantBonusToxinIfNeeded()V
-
-    :cond_skip_bonus
     :goto_0
     return v0
 

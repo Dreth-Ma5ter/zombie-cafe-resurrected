@@ -3127,50 +3127,6 @@
 .end method
 
 
-.method public static grantBonusToxinIfNeeded()V
-    .locals 3
-
-    sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CCsettings:Landroid/content/SharedPreferences;
-
-    if-nez v0, :cond_0
-
-    return-void
-
-    :cond_0
-    const-string v1, "zcr_bonus_10k_toxin"
-
-    const/4 v2, 0x0
-
-    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z
-
-    move-result v2
-
-    if-nez v2, :cond_1
-
-    invoke-interface {v0}, Landroid/content/SharedPreferences;->edit()Landroid/content/SharedPreferences$Editor;
-
-    move-result-object v0
-
-    const/4 v2, 0x1
-
-    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;
-
-    move-result-object v0
-
-    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->commit()Z
-
-    const/16 v0, 0x2710
-
-    invoke-static {v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->PurchaseAndroidToxin(I)V
-
-    const-string v0, "+10,000 Toxin granted!"
-
-    invoke-static {v0}, Lcom/capcom/zombiecafeandroid/CC_Android;->fromNative_ShowToast(Ljava/lang/String;)V
-
-    :cond_1
-    return-void
-.end method
-
 # virtual methods
 .method public BuyToxin(I)V
     .locals 3
