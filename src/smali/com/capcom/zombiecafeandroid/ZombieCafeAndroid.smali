@@ -3528,6 +3528,17 @@
 
     const/4 v2, 0x1
 
+    if-gt p1, v2, :cond_show_dialog
+
+    invoke-static {}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->DialogCallBack()V
+
+    const-string v0, "EULA"
+
+    invoke-static {v0, v2}, Lcom/capcom/zombiecafeandroid/CC_Android;->fromNative_CCOptionsSetBool(Ljava/lang/String;Z)V
+
+    return-void
+
+    :cond_show_dialog
     new-instance v0, Landroid/app/AlertDialog$Builder;
 
     invoke-direct {v0, p0}, Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;)V
