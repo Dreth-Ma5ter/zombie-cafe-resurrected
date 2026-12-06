@@ -16,8 +16,6 @@ sdkInfo:
 sharedLibrary: false
 sparseResources: true
 unknownFiles:
-  com/paypal/android/utils/data/data.bin: '8'
-  com/paypal/android/utils/data/locale.bin: '8'
   org/apache/http/entity/mime/version.properties: '8'
 usesFramework:
   ids:

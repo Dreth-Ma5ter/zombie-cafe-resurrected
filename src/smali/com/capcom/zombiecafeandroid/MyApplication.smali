@@ -14,27 +14,11 @@
 
 # virtual methods
 .method public onCreate()V
-    .locals 2
+    .locals 0
 
-    :try_start_0
-    const-string v0, "FIKSU"
-
-    const-string v1, "INITIALIZED"
-
-    :try_end_0
-    .catch Lcom/fiksu/asotracking/c; {:try_start_0 .. :try_end_0} :catch_0
-
-    :goto_0
     invoke-super {p0}, Landroid/app/Application;->onCreate()V
 
     return-void
-
-    :catch_0
-    move-exception v0
-
-    invoke-virtual {v0}, Lcom/fiksu/asotracking/c;->printStackTrace()V
-
-    goto :goto_0
 .end method
 
 .method public onLowMemory()V

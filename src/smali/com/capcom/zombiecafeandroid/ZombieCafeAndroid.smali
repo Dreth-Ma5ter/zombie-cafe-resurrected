@@ -40,8 +40,6 @@
 
 .field public static USEINTERNET:Z = false
 
-.field public static _cb:Lcom/chartboost/sdk/ChartBoost; = null
-
 .field private static a:Landroid/os/Handler; = null
 
 .field public static alreadyLoaded:Z = false
@@ -245,7 +243,7 @@
 
     const/4 v1, 0x0
 
-    sput-boolean v3, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->USEINTERNET:Z
+    sput-boolean v1, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->USEINTERNET:Z
 
     sput-boolean v1, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CONNECTED:Z
 
@@ -3129,209 +3127,109 @@
 .end method
 
 
+.method public static grantBonusToxinIfNeeded()V
+    .locals 3
+
+    sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CCsettings:Landroid/content/SharedPreferences;
+
+    if-nez v0, :cond_0
+
+    return-void
+
+    :cond_0
+    const-string v1, "zcr_bonus_10k_toxin"
+
+    const/4 v2, 0x0
+
+    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z
+
+    move-result v2
+
+    if-nez v2, :cond_1
+
+    invoke-interface {v0}, Landroid/content/SharedPreferences;->edit()Landroid/content/SharedPreferences$Editor;
+
+    move-result-object v0
+
+    const/4 v2, 0x1
+
+    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;
+
+    move-result-object v0
+
+    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->commit()Z
+
+    const/16 v0, 0x2710
+
+    invoke-static {v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->PurchaseAndroidToxin(I)V
+
+    const-string v0, "+10,000 Toxin granted!"
+
+    invoke-static {v0}, Lcom/capcom/zombiecafeandroid/CC_Android;->fromNative_ShowToast(Ljava/lang/String;)V
+
+    :cond_1
+    return-void
+.end method
+
 # virtual methods
 .method public BuyToxin(I)V
-    .locals 4
+    .locals 3
 
-    const/4 v3, 0x1
-
-    const-string v0, "Player is attempting"
-
-    new-instance v1, Ljava/lang/StringBuilder;
-
-    const-string v2, "To buy some smurfberries="
-
-    invoke-direct {v1, v2}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    invoke-virtual {v1, p1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
+    const/4 v2, 0x0
 
     sput p1, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseSlot:I
 
-    sget-boolean v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->amazonKindle:Z
-
-    if-eqz v0, :cond_0
-
-    const-string v0, "We are using Amazon"
-
-    const-string v1, "Create the class"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I
-
     packed-switch p1, :pswitch_data_0
 
-    :goto_0
+    sput-boolean v2, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->mBuyingBerries:Z
+
     return-void
 
     :pswitch_0
-    const-string v0, "com.capcom.zombiecafeandroid.zc_50_toxin_3"
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseName:Ljava/lang/String;
-
     const/16 v0, 0x32
 
+    const-string v1, "Added 50 Toxin!"
+
+    :goto_0
     sput v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseAmount:I
 
-    :goto_1
-    sput-boolean v3, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->mBuyingBerries:Z
+    invoke-static {v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->PurchaseAndroidToxin(I)V
 
-    goto :goto_0
+    sput-boolean v2, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->mBuyingBerries:Z
+
+    invoke-static {v1}, Lcom/capcom/zombiecafeandroid/CC_Android;->fromNative_ShowToast(Ljava/lang/String;)V
+
+    return-void
 
     :pswitch_1
-    const-string v0, "com.capcom.zombiecafeandroid.zc_125_toxin_2"
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseName:Ljava/lang/String;
-
     const/16 v0, 0x7d
 
-    sput v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseAmount:I
+    const-string v1, "Added 125 Toxin!"
 
-    goto :goto_1
+    goto :goto_0
 
     :pswitch_2
-    const-string v0, "com.capcom.zombiecafeandroid.zc_350_toxin_2"
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseName:Ljava/lang/String;
-
     const/16 v0, 0x15e
 
-    sput v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseAmount:I
+    const-string v1, "Added 350 Toxin!"
 
-    goto :goto_1
+    goto :goto_0
 
     :pswitch_3
-    const-string v0, "com.capcom.zombiecafeandroid.zc_800_toxin_2"
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseName:Ljava/lang/String;
-
     const/16 v0, 0x320
 
-    sput v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseAmount:I
+    const-string v1, "Added 800 Toxin!"
 
-    goto :goto_1
+    goto :goto_0
 
     :pswitch_4
-    const-string v0, "com.capcom.zombiecafeandroid.zc_2000_toxin_2"
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseName:Ljava/lang/String;
-
     const/16 v0, 0x7d0
 
-    sput v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->purchaseAmount:I
-
-    goto :goto_1
-
-    :cond_0
-    new-instance v0, Landroid/content/Intent;
-
-    const-string v1, "android.intent.action.VIEW"
-
-    invoke-direct {v0, v1}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V
-
-    sget-object v1, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CONTEXT:Landroid/content/Context;
-
-    const-class v2, Lcom/capcom/billing/SmurfsBilling;
-
-    invoke-virtual {v2}, Ljava/lang/Class;->getName()Ljava/lang/String;
-
-    move-result-object v2
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->setClassName(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "NumberOfItems"
-
-    invoke-virtual {v0, v1, v3}, Landroid/content/Intent;->putExtra(Ljava/lang/String;I)Landroid/content/Intent;
-
-    packed-switch p1, :pswitch_data_1
+    const-string v1, "Added 2000 Toxin!"
 
     goto :goto_0
 
-    :pswitch_5
-    const-string v1, "ItemName0"
-
-    const-string v2, "zc_50_toxin_3"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "ItemCost0"
-
-    const-string v2, "$4.99"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    :goto_2
-    sput-boolean v3, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->mBuyingBerries:Z
-
-    invoke-virtual {p0, v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->startActivity(Landroid/content/Intent;)V
-
-    goto :goto_0
-
-    :pswitch_6
-    const-string v1, "ItemName0"
-
-    const-string v2, "zc_125_toxin_2"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "ItemCost0"
-
-    const-string v2, "$9.99"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    goto :goto_2
-
-    :pswitch_7
-    const-string v1, "ItemName0"
-
-    const-string v2, "zc_350_toxin_2"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "ItemCost0"
-
-    const-string v2, "$24.99"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    goto :goto_2
-
-    :pswitch_8
-    const-string v1, "ItemName0"
-
-    const-string v2, "zc_800_toxin_2"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "ItemCost0"
-
-    const-string v2, "$49.99"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    goto :goto_2
-
-    :pswitch_9
-    const-string v1, "ItemName0"
-
-    const-string v2, "zc_2000_toxin_2"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const-string v1, "ItemCost0"
-
-    const-string v2, "$99.99"
-
-    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    goto :goto_2
+    nop
 
     :pswitch_data_0
     .packed-switch 0x0
@@ -3340,15 +3238,6 @@
         :pswitch_2
         :pswitch_3
         :pswitch_4
-    .end packed-switch
-
-    :pswitch_data_1
-    .packed-switch 0x0
-        :pswitch_5
-        :pswitch_6
-        :pswitch_7
-        :pswitch_8
-        :pswitch_9
     .end packed-switch
 .end method
 
@@ -4639,13 +4528,6 @@
 
     invoke-static {v0, v1}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
 
-    const/4 v0, 0x1
-
-    :try_start_0
-    invoke-static {v0}, Lcom/tapjoy/g;->a(Z)V
-    :try_end_0
-    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
-
     :goto_0
     new-instance v0, Lcom/capcom/zombiecafeandroid/y;
 
@@ -4737,42 +4619,7 @@
 
     sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->mDisplay:Landroid/view/Display;
 
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "INITED"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    :try_start_1
-    invoke-static {p0}, Lcom/chartboost/sdk/ChartBoost;->getSharedChartBoost(Landroid/content/Context;)Lcom/chartboost/sdk/ChartBoost;
-
-    move-result-object v0
-
-    sput-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->_cb:Lcom/chartboost/sdk/ChartBoost;
-
-    const-string v1, "4f624676f77659bc6c00000c"
-
-    invoke-virtual {v0, v1}, Lcom/chartboost/sdk/ChartBoost;->setAppId(Ljava/lang/String;)V
-
-    sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->_cb:Lcom/chartboost/sdk/ChartBoost;
-
-    const-string v1, "e570bf0b918ca355089e1136ea79f23dd67304de"
-
-    invoke-virtual {v0, v1}, Lcom/chartboost/sdk/ChartBoost;->setAppSignature(Ljava/lang/String;)V
-
-    sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->_cb:Lcom/chartboost/sdk/ChartBoost;
-
-    invoke-virtual {v0}, Lcom/chartboost/sdk/ChartBoost;->install()V
-    :try_end_1
-    .catch Ljava/lang/Exception; {:try_start_1 .. :try_end_1} :catch_1
-
     :goto_1
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "ENDED"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
     new-instance v0, Lcom/capcom/facebook/Facebook;
 
     const-string v1, "382489408434263"
@@ -4855,28 +4702,6 @@
     invoke-virtual {p0, v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->setContentView(Landroid/view/View;)V
 
     return-void
-
-    :catch_0
-    move-exception v0
-
-    const-string v0, "TAPJOY"
-
-    const-string v1, "Exception, CRASH!"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    goto/16 :goto_0
-
-    :catch_1
-    move-exception v0
-
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "Say what we didn\'t send the request correctly?"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    goto :goto_1
 .end method
 
 .method protected onDestroy()V

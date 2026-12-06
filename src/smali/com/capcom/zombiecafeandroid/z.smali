@@ -72,44 +72,7 @@
     return-void
 
     :sswitch_1
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "START INTERSTITIAL"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    :try_start_0
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "ALL IS FINE, CALL loadInterstitial"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->_cb:Lcom/chartboost/sdk/ChartBoost;
-
-    invoke-virtual {v0}, Lcom/chartboost/sdk/ChartBoost;->showInterstitial()V
-    :try_end_0
-    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
-
-    :goto_1
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "END INTERSTITIAL"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
     goto :goto_0
-
-    :catch_0
-    move-exception v0
-
-    const-string v0, "CHARTBOOST"
-
-    const-string v1, "Say what we didn\'t send the request correctly?"
-
-    invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    goto :goto_1
 
     :sswitch_2
     invoke-virtual {p1}, Landroid/os/Message;->getData()Landroid/os/Bundle;
