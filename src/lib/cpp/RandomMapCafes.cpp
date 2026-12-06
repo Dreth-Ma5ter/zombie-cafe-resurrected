@@ -102,8 +102,8 @@ using StringCtorFn = void* (*)(void* strObj, const char* s);
 using StringAssignFn = void* (*)(void* strObj, const char* s);
 using AddFriendFn = void (*)(void* zc, int friendId, const char* uid, const char* name);
 using HaveZombiesFn = bool (*)(void* zc);
-using GameStateRaidCtorFn = void (*)(void* raid, int themeSeed, int level);
-using LoadingGameStateCtorFn = void (*)(void* loading, void* targetState);
+using GameStateRaidCtorFn = void (*)(void* raid, int themeSeed, int layoutIdx);
+using LoadingGameStateCtorFn = void (*)(void* loading, void* targetState, void* font, int flags);
 using SetNextStateFn = void (*)(void* zc, void* nextState);
 
 OpNewFn g_opNew = nullptr;
@@ -121,12 +121,14 @@ using RaidInitFn = void (*)(void* raid);
 using RaidSaveDataFn = void (*)(void* raid);
 using GetEnemyCafeNameFn = void* (*)(void* outStr, void* zc, int idx);
 using CafeInitFn = void (*)(void* cafeState);
+using FurnitureDataCtorFn = void* (*)(void* fd, void* stream, int idx, void* imgs, void* map);
 
 MapUpdateListFn g_origMapUpdateList = nullptr;
 RaidInitFn g_origRaidInit = nullptr;
 RaidSaveDataFn g_origRaidSaveData = nullptr;
 GetEnemyCafeNameFn g_origGetEnemyCafeName = nullptr;
 CafeInitFn g_origCafeInit = nullptr;
+FurnitureDataCtorFn g_origFurnitureDataCtor = nullptr;
 
 // Trampoline allocator (single RXW page holds up to 128 32-byte trampolines)
 uint8_t* g_trampPage = nullptr;
@@ -298,12 +300,11 @@ void syncFriendsVectorWithBatch(void* zc) {
   *(static_cast<uint8_t*>(zc) + 688) = 1;
 }
 
-void launchSyntheticRaid(void* zc, int theme, int level, const char* cafeName) {
+void launchSyntheticRaid(void* zc, int theme, const char* cafeName) {
   if (!zc || !g_opNew || !g_raidCtor || !g_loadingCtor || !g_setNextState) return;
   if (g_haveZombies && !g_haveZombies(zc)) return;
 
   int clampedTheme = clampInt(theme, 0, kNumRaidThemes - 1);
-  int clampedLevel = clampInt(level, 1, 99);
   int raidSlot = kFirstSyntheticRaidSlot + clampedTheme;
 
   g_activeRaidSlot = raidSlot;
@@ -313,7 +314,8 @@ void launchSyntheticRaid(void* zc, int theme, int level, const char* cafeName) {
   void* raid = g_opNew(kGameStateRaidSize);
   if (!raid) return;
   std::memset(raid, 0, kGameStateRaidSize);
-  g_raidCtor(raid, clampedTheme, clampedLevel);
+  // Both args must be valid 0..13 story indices; EnemyLayouts[arg2] is indexed directly in init().
+  g_raidCtor(raid, clampedTheme, clampedTheme);
 
   // Assign synthetic enemySlot >= 50 so clearEnemyData_guard & saveData skip story cafe slots
   *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 52) = raidSlot;
@@ -321,7 +323,8 @@ void launchSyntheticRaid(void* zc, int theme, int level, const char* cafeName) {
   void* loading = g_opNew(kLoadingGameStateSize);
   if (!loading) return;
   std::memset(loading, 0, kLoadingGameStateSize);
-  g_loadingCtor(loading, raid);
+  // Use 3-arg ctor with flags=0 so LoadingGameState skips drawing with null font and ticks directly into raid.
+  g_loadingCtor(loading, raid, nullptr, 0);
 
   g_setNextState(zc, loading);
 }
@@ -416,7 +419,7 @@ void hook_CCServer_RetrieveGameStateForUniqueId(
   if (!cafe) cafe = findCafeById(friendId);
   if (!cafe) cafe = &g_cafes[nextRand() % static_cast<uint32_t>(kNumRandomCafes)];
 
-  launchSyntheticRaid(zc, cafe->theme, cafe->level, cafe->name);
+  launchSyntheticRaid(zc, cafe->theme, cafe->name);
 }
 
 void hook_CCServer_RetrieveRandomGameState(
@@ -427,12 +430,52 @@ void hook_CCServer_RetrieveRandomGameState(
   if (zc) *(static_cast<uint8_t*>(zc) + 224) = 0;
   if (!zc) return;
 
-  int playerLevel = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 620);
-  int level = clampInt((playerLevel > 0 ? playerLevel : 1) + static_cast<int>(nextRand() % 7u) - 2, 1, 99);
   int theme = static_cast<int>(nextRand() % static_cast<uint32_t>(kNumRaidThemes));
   const char* title = kRandomTitles[nextRand() % static_cast<uint32_t>(kNumRandomTitles)];
 
-  launchSyntheticRaid(zc, theme, level, title);
+  launchSyntheticRaid(zc, theme, title);
+}
+
+void* hook_FurnitureData_ctor(void* fd, void* stream, int idx, void* imgs, void* map) {
+  if (g_origFurnitureDataCtor) {
+    g_origFurnitureDataCtor(fd, stream, idx, imgs, map);
+  }
+  if (!fd) return fd;
+
+  uint8_t* p = static_cast<uint8_t*>(fd);
+  if (*(p + 0x44) == 10) {
+    int32_t origAmt = *reinterpret_cast<int32_t*>(p + 0x54);
+    const char* name = "$10,000 Cash";
+    const char* desc = "Buy $10,000 Cash with Toxin.";
+    int32_t priceToxin = 5;
+    int32_t cashAmt = 10000;
+    if (origAmt == 30) {
+      name = "$50,000 Cash";
+      desc = "Buy $50,000 Cash with Toxin.";
+      priceToxin = 15;
+      cashAmt = 50000;
+    } else if (origAmt == 175) {
+      name = "$250,000 Cash";
+      desc = "Buy $250,000 Cash with Toxin.";
+      priceToxin = 50;
+      cashAmt = 250000;
+    } else if (origAmt == 750) {
+      name = "$1,000,000 Cash";
+      desc = "Buy $1,000,000 Cash with Toxin.";
+      priceToxin = 150;
+      cashAmt = 1000000;
+    }
+    *(p + 0x28) = 0;
+    *reinterpret_cast<int32_t*>(p + 0x34) = priceToxin;
+    *(p + 0x38) = 1;
+    *(p + 0x45) = 5;
+    *reinterpret_cast<int32_t*>(p + 0x54) = cashAmt;
+    if (g_stringAssign) {
+      g_stringAssign(p + 0x2c, name);
+      g_stringAssign(p + 0x60, desc);
+    }
+  }
+  return fd;
 }
 
 }  // namespace
@@ -444,7 +487,7 @@ void installRandomMapCafes(uintptr_t base) {
   g_addFriend = reinterpret_cast<AddFriendFn>((base + 0x12d588) | 1u);
   g_haveZombies = reinterpret_cast<HaveZombiesFn>((base + 0x11fe10) | 1u);
   g_raidCtor = reinterpret_cast<GameStateRaidCtorFn>((base + 0x0ce594) | 1u);
-  g_loadingCtor = reinterpret_cast<LoadingGameStateCtorFn>((base + 0x13f628) | 1u);
+  g_loadingCtor = reinterpret_cast<LoadingGameStateCtorFn>((base + 0x13f590) | 1u);
   g_setNextState = reinterpret_cast<SetNextStateFn>((base + 0x139934) | 1u);
 
   bool ok = true;
@@ -460,4 +503,10 @@ void installRandomMapCafes(uintptr_t base) {
   ok &= redirectThumb8(base + 0x18928c, &hook_CCServer_RetrieveRandomGameState);
 
   LOGI("RandomMapCafes hooks installed: %s", ok ? "OK" : "PARTIAL/FAILED");
+}
+
+void installFreeCashStore(uintptr_t base) {
+  g_stringAssign = reinterpret_cast<StringAssignFn>((base + 0x142418) | 1u);
+  bool ok = hookThumb12(base + 0x06435c, &hook_FurnitureData_ctor, &g_origFurnitureDataCtor);
+  LOGI("FreeCashStore hook installed: %s", ok ? "OK" : "FAILED");
 }

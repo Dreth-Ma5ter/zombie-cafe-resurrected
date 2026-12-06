@@ -59,6 +59,13 @@ PATCHES = [
     ),
     ("GameStateRaid::layoutState -> clearEnemyData_guard (1)", 0x0CE062, "f5f70df8", "aff0edfe"),
     ("GameStateRaid::layoutState -> clearEnemyData_guard (2)", 0x0CE32C, "f4f7a8fe", "aff088fd"),
+    (
+        "raidCooldown_guard in javaFiksuPromptForRating",
+        0x17DE4C,
+        "2946a5f743fc20462946",
+        "c82801d2d35843507047",
+    ),
+    ("GameStateRaid::layoutState -> raidCooldown_guard", 0x0CE02A, "d3584350", "aff00fff"),
 ]
 
 

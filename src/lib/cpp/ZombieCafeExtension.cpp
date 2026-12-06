@@ -83,6 +83,10 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
   Memory::setNop((void*)(base + 0x0013d3b4), 4);
 
 
+#if ZCR_FREE_TOXIN
+  // Keep 0x000ab018 intact so Type==10 Store Cash packs credit zc->cash (0x1ac)
+  installFreeCashStore(base);
+#else
   /* Patch to change Money Buy to Toxin Buy
     000ab018  d623       movs    r3, #0xd6    <-- change this offset to 0xb8
     000ab01a  5b00       lsls    r3, r3, #1   <-- prevent this leftshift
@@ -91,6 +95,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
   *(char*)(base + 0x000ab018) = 0xb8;
   Memory::setNop((char*)(base + 0x000ab01a), 2);
   __builtin___clear_cache((char*)(base + 0x000ab018), (char*)(base + 0x000ab01c));
+#endif
   __builtin___clear_cache((char*)(base + 0x0013d3ae), (char*)(base + 0x0013d3b8));
   __builtin___clear_cache((char*)(base + 0x13d530), (char*)(base + 0x13d9f2));
   installRandomMapCafes(base);
