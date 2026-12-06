@@ -107,9 +107,9 @@ jobs:
 
       - name: Optimize PNG assets for smaller APK size
         run: |
-          find build/assets build/res -type f -name '*.png' ! -name '*.9.png' -print0 | \
-            xargs -0 -P"$(nproc)" -n8 pngquant --quality=80-95 --skip-if-larger --ext .png --force || true
-          find build/assets build/res -type f -name '*.png' ! -name '*.9.png' -print0 | \
+          find build/assets -type f -name '*.png' -print0 | \
+            xargs -0 -P"$(nproc)" -n8 optipng -o2 -nc -strip all -quiet || true
+          find build/res -type f -name '*.png' ! -name '*.9.png' -print0 | \
             xargs -0 -P"$(nproc)" -n8 optipng -o2 -strip all -quiet || true
 
       - name: Build, zipalign, and sign APK
