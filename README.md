@@ -58,6 +58,5 @@ apksigner sign --ks debug.keystore --ks-pass pass:zombiecafe --key-pass pass:zom
 
 ## Contributors
 
-- **AmanSahay27 ([Dreth-Ma5ter](https://github.com/Dreth-Ma5ter))** — Zombie Cafe Resurrected maintenance, post-raid & map crash fixes, dynamic random Map cafes, Free Toxin & Cash store variant, EULA bypass, Android 14–17 compatibility, APK trimming, and dual-APK CI workflow
 - **dark-chocolate-enjoyer** — Upstream [zombie-cafe-revival-android](https://github.com/dark-chocolate-enjoyer/zombie-cafe-revival-android) baseline (`DT_TEXTREL` compatibility patch, audio/music repair, character & food balance rework, tooling, and documentation)
 - **Airyzz** — Original [zombie-cafe-revival](https://github.com/Airyzz/zombie-cafe-revival) reverse-engineering and Android revival foundation
