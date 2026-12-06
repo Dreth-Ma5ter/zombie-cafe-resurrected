@@ -8,7 +8,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list of fixes and changes from the
 
 ## APK Variants
 
-GitHub Actions builds two signed `armeabi` APK variants (`ZombieCafe-Resurrected-APKs` workflow artifact):
+Download prebuilt APKs from the [Releases](https://github.com/Dreth-Ma5ter/zombie-cafe-resurrected/releases) page (or `ZombieCafe-Resurrected-APKs` CI artifact). GitHub Actions builds two signed `armeabi` APK variants:
 
 | Variant | Artifact File | Differences |
 | --- | --- | --- |
