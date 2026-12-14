@@ -23,15 +23,14 @@ using OptionsInitFn = void (*)(void* options);
 using BitmapTextSetTextFn = void (*)(void* elem, const void* strObj);
 using StringCtorFn = void* (*)(void* strObj, const char* s);
 using StringDtorFn = void (*)(void* strObj);
-using SmDevFn = void* (*)();
 using SaveGameStateFn = void (*)(void* zc);
 
 OptionsInitFn g_origOptionsInit = nullptr;
 BitmapTextSetTextFn g_bitmapSetText = nullptr;
 StringCtorFn g_stringCtor = nullptr;
 StringDtorFn g_stringDtor = nullptr;
-SmDevFn g_smDev = nullptr;
 SaveGameStateFn g_saveGameState = nullptr;
+void* g_zc = nullptr;
 
 JavaVM* g_vm = nullptr;
 jclass g_saveBackupClass = nullptr;
@@ -51,6 +50,7 @@ void hook_GameStateOptions_init(void* options) {
   }
   if (!options) return;
   uint8_t* p = static_cast<uint8_t*>(options);
+  g_zc = *reinterpret_cast<void**>(p + 0x0c);
   void* headingElem = *reinterpret_cast<void**>(p + 0x3c);
   void* loginElem = *reinterpret_cast<void**>(p + 0x64);
   void* logoutElem = *reinterpret_cast<void**>(p + 0x68);
@@ -64,11 +64,10 @@ int hook_CCFacebook_IsLoggedIn(void* /*fb*/) {
 }
 
 void hook_CCFacebook_Login(void* /*fb*/) {
-  // Flush active save to disk before opening Export/Import UI
-  if (g_smDev && g_saveGameState) {
-    void* zc = g_smDev();
-    if (zc && *reinterpret_cast<void**>(static_cast<uint8_t*>(zc) + 0xb4) != nullptr) {
-      g_saveGameState(zc);
+  // Flush active save to disk using the ZombieCafe* captured from GameStateOptions
+  if (g_zc && g_saveGameState) {
+    if (*reinterpret_cast<void**>(static_cast<uint8_t*>(g_zc) + 0xb4) != nullptr) {
+      g_saveGameState(g_zc);
     }
   }
 
@@ -523,6 +522,13 @@ void installSaveBackup(uintptr_t base, JavaVM* vm) {
       if (localCls) {
         g_saveBackupClass = reinterpret_cast<jclass>(env->NewGlobalRef(localCls));
         g_openMenuMethod = env->GetStaticMethodID(g_saveBackupClass, "openMenu", "()V");
+        static const JNINativeMethod kMethods[] = {
+            {"nativeExportSave", "(ILjava/lang/String;Ljava/lang/String;)Z",
+             reinterpret_cast<void*>(&Java_com_capcom_zombiecafeandroid_SaveBackup_nativeExportSave)},
+            {"nativeImportSave", "(ILjava/lang/String;Ljava/lang/String;)Z",
+             reinterpret_cast<void*>(&Java_com_capcom_zombiecafeandroid_SaveBackup_nativeImportSave)},
+        };
+        env->RegisterNatives(g_saveBackupClass, kMethods, 2);
         env->DeleteLocalRef(localCls);
       }
       if (env->ExceptionCheck()) env->ExceptionClear();
@@ -532,7 +538,6 @@ void installSaveBackup(uintptr_t base, JavaVM* vm) {
   g_bitmapSetText = reinterpret_cast<BitmapTextSetTextFn>((base + 0x143940) | 1u);
   g_stringCtor = reinterpret_cast<StringCtorFn>((base + 0x141f1c) | 1u);
   g_stringDtor = reinterpret_cast<StringDtorFn>((base + 0x142470) | 1u);
-  g_smDev = reinterpret_cast<SmDevFn>((base + 0x11fbcc) | 1u);
   g_saveGameState = reinterpret_cast<SaveGameStateFn>((base + 0x12ebb4) | 1u);
 
   bool ok = true;

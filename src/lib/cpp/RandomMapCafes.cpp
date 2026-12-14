@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <ctime>
 #include <cstring>
+#include <vector>
 
 #define LOGI(...) \
   ((void)__android_log_print(ANDROID_LOG_INFO, "zombieCafeExtension RandomMap::", __VA_ARGS__))
@@ -525,12 +526,24 @@ void hook_EnemyLayoutsLoad() {
     return;
   }
 
-  LayoutBuilder b;
-  buildProceduralLayout(g_activeRaidLevel, g_activeRaidSeed, &b);
+  // GameStateRaid::init advances `r1` groups across EnemyLayouts::data using NUM_ENEMY_LAYOUTS
+  // (up to 4 jumps, or 4 when theme == 13). Populate kNumLayoutGroups (> NUM_ENEMY_LAYOUTS) so
+  // the group-skip loop never runs past EnemyLayouts::dataCount and dereferences NULL.
+  int numEngineLayouts = *reinterpret_cast<int32_t*>(g_baseAddr + 0x1dc598);
+  int numGroups = clampInt(numEngineLayouts + 1, 6, 8);
+
+  std::vector<LayoutBuilder> groups(numGroups);
+  int totalRecords = 0;
+  for (int g = 0; g < numGroups; ++g) {
+    buildProceduralLayout(
+        g_activeRaidLevel,
+        g_activeRaidSeed ^ (static_cast<uint32_t>(g + 1) * 0x9E3779B9u),
+        &groups[g]);
+    totalRecords += 1 + groups[g].count;
+  }
 
   g_enemyLayoutsUnload();
 
-  int totalRecords = 1 + b.count;
   uint8_t* mem = static_cast<uint8_t*>(g_opNewArray(static_cast<uint32_t>(8 + totalRecords * 20)));
   if (!mem) return;
 
@@ -541,22 +554,28 @@ void hook_EnemyLayoutsLoad() {
   for (int i = 0; i < totalRecords; ++i) {
     g_stringDefaultCtor(recs[i].typeStr);
   }
-  g_stringAssign(recs[0].typeStr, "");
-  recs[0].a = b.count;
-  recs[0].b = b.w;
-  recs[0].c = b.h;
 
-  for (int i = 0; i < b.count; ++i) {
-    g_stringAssign(recs[1 + i].typeStr, b.items[i].type);
-    recs[1 + i].a = b.items[i].orient;
-    recs[1 + i].b = b.items[i].x;
-    recs[1 + i].c = b.items[i].y;
+  int cursor = 0;
+  for (int g = 0; g < numGroups; ++g) {
+    g_stringAssign(recs[cursor].typeStr, "");
+    recs[cursor].a = groups[g].count;
+    recs[cursor].b = groups[g].w;
+    recs[cursor].c = groups[g].h;
+    ++cursor;
+
+    for (int i = 0; i < groups[g].count; ++i) {
+      g_stringAssign(recs[cursor].typeStr, groups[g].items[i].type);
+      recs[cursor].a = groups[g].items[i].orient;
+      recs[cursor].b = groups[g].items[i].x;
+      recs[cursor].c = groups[g].items[i].y;
+      ++cursor;
+    }
   }
 
   *reinterpret_cast<PlacementRecord**>(g_baseAddr + 0x1dd230) = recs;
   *reinterpret_cast<int16_t*>(g_baseAddr + 0x1dd22c) = static_cast<int16_t>(totalRecords);
-  LOGI("Generated procedural %dx%d raid layout (%d items) for lv %d theme %d",
-       b.w, b.h, b.count, g_activeRaidLevel, g_activeRaidTheme);
+  LOGI("Generated %d procedural raid layouts (%d total recs) for lv %d theme %d",
+       numGroups, totalRecords, g_activeRaidLevel, g_activeRaidTheme);
 }
 
 void hook_EnemyItemsLoad() {

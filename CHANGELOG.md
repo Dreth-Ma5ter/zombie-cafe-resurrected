@@ -8,7 +8,10 @@ All notable fixes and improvements in **Zombie Cafe Resurrected** compared to th
   - Patched `javaMD5String` (`0x17F2FC`), `javaMD5Data` (`0x17F7C2`), and `StringUtil::stringFromUtf8` (`0x143422`) in [tool/patch_en_lib.py](tool/patch_en_lib.py) to allocate `len + 1` bytes via `malloc_z` instead of writing `buf[len] = 0` one byte past `malloc(len)` during `CCServer::SaveMyGameState` on cafe exit.
 - **Fixed crash when tapping randomly generated Map cafes:**
   - Fixed `LoadingGameState::paint` `NULL` dereference (`mFont == nullptr`) in [src/lib/cpp/RandomMapCafes.cpp](src/lib/cpp/RandomMapCafes.cpp) by switching the synthetic loading state's vtable to `_ZTV16GameStateLoading + 8` and clearing `showPercent` identically to native callers (`GameStateMap::tick`, `EnemyCafeDialog::tick`).
+  - Populated multiple layout groups (`>= NUM_ENEMY_LAYOUTS + 1`) in `hook_EnemyLayoutsLoad` so `GameStateRaid::init`'s random layout-group selection loop never runs past `EnemyLayouts::dataCount` (`NULL + 8` / `NULL + 12` dereference).
   - Guarded `GameStateRaid::layoutState` (`clearEnemyData_guard` and `raidCooldown_guard` in [tool/patch_en_lib.py](tool/patch_en_lib.py)) and hooked `GameStateRaid::saveData` / `GameStateRaid::init` so temporary random raids (`enemySlot >= 50`) never collide with story cafe saves or overwrite story cooldowns.
+- **Fixed crash when tapping Save Data -> Backup in Options:**
+  - Replaced the erroneous `SmDev()` call in `hook_CCFacebook_Login` ([src/lib/cpp/SaveBackup.cpp](src/lib/cpp/SaveBackup.cpp)) with the live `ZombieCafe*` pointer captured from `GameStateOptions` (`+0x0c`), preventing a crash when flushing the save before opening the Export/Import menu, and explicitly registered the `SaveBackup` JNI native methods on load.
 - **Fixed Cash pack icons in FreeToxin Store -> Specials:**
   - Replaced the inherited green Toxin bottle icons (`63..66`) on the 4 Store Cash bundles (`$10,000`, `$50,000`, `$250,000`, `$1,000,000 Cash`) with dedicated Cash bundle sprites in `src/assets/images/furniture/81..84.png` mapped in `hook_FurnitureData_ctor`.
 - **Skipped startup EULA / disclaimer prompt:**
