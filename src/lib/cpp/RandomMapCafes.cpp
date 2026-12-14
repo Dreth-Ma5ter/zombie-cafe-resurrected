@@ -20,20 +20,42 @@ constexpr size_t kFriendDataStride = 92;
 constexpr size_t kGameStateRaidSize = 348;
 constexpr size_t kLoadingGameStateSize = 44;
 
+// Capcom String is 8 bytes on armeabi; PlacementRecord is 20 bytes; ItemSet is 136 bytes.
+struct PlacementRecord {
+  uint8_t typeStr[8];
+  int32_t a;
+  int32_t b;
+  int32_t c;
+};
+static_assert(sizeof(PlacementRecord) == 20, "PlacementRecord must be 20 bytes");
+
+struct ItemSetRecord {
+  uint8_t name[8];
+  uint8_t slots[16][8];
+};
+static_assert(sizeof(ItemSetRecord) == 136, "ItemSetRecord must be 136 bytes");
+
 struct SyntheticCafe {
   int id;
   int theme;
   int level;
   int rank;
   float rating;
+  uint32_t seed;
   char uid[24];
   char name[48];
 };
 
 SyntheticCafe g_cafes[kNumRandomCafes];
 bool g_cafesInitialized = false;
+uintptr_t g_baseAddr = 0;
+
 int g_activeRaidSlot = -1;
+int g_activeRaidTheme = 0;
+int g_activeRaidLevel = 1;
+uint32_t g_activeRaidSeed = 0;
 char g_activeRaidName[48] = {0};
+bool g_generatingSyntheticRaid = false;
 
 uint32_t g_rngState = 0;
 
@@ -52,6 +74,21 @@ uint32_t nextRand() {
   x ^= x << 5;
   g_rngState = x;
   return x;
+}
+
+uint32_t stepSeed(uint32_t* s) {
+  uint32_t x = *s;
+  if (x == 0) x = 0x6D2B79F5u;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  *s = x;
+  return x;
+}
+
+int randRange(uint32_t* s, int lo, int hi) {
+  if (hi <= lo) return lo;
+  return lo + static_cast<int>(stepSeed(s) % static_cast<uint32_t>(hi - lo + 1));
 }
 
 const char* const kCafeNames[] = {
@@ -98,22 +135,30 @@ constexpr int kNumRandomTitles = sizeof(kRandomTitles) / sizeof(kRandomTitles[0]
 
 // Function pointers into libZombieCafeAndroid.so (Thumb bit applied in installRandomMapCafes)
 using OpNewFn = void* (*)(uint32_t size);
+using OpNewArrayFn = void* (*)(uint32_t size);
+using StringDefaultCtorFn = void* (*)(void* strObj);
 using StringCtorFn = void* (*)(void* strObj, const char* s);
 using StringAssignFn = void* (*)(void* strObj, const char* s);
+using StringAssignStrFn = void* (*)(void* dstObj, const void* srcObj);
 using AddFriendFn = void (*)(void* zc, int friendId, const char* uid, const char* name);
 using HaveZombiesFn = bool (*)(void* zc);
 using GameStateRaidCtorFn = void (*)(void* raid, int themeSeed, int layoutIdx);
 using LoadingGameStateCtorFn = void (*)(void* loading, void* targetState, void* font, int flags);
 using SetNextStateFn = void (*)(void* zc, void* nextState);
+using VoidFn = void (*)();
 
 OpNewFn g_opNew = nullptr;
+OpNewArrayFn g_opNewArray = nullptr;
+StringDefaultCtorFn g_stringDefaultCtor = nullptr;
 StringCtorFn g_stringCtor = nullptr;
 StringAssignFn g_stringAssign = nullptr;
+StringAssignStrFn g_stringAssignStr = nullptr;
 AddFriendFn g_addFriend = nullptr;
 HaveZombiesFn g_haveZombies = nullptr;
 GameStateRaidCtorFn g_raidCtor = nullptr;
 LoadingGameStateCtorFn g_loadingCtor = nullptr;
 SetNextStateFn g_setNextState = nullptr;
+VoidFn g_enemyLayoutsUnload = nullptr;
 
 // Originals preserved via Thumb-2 RXW trampolines
 using MapUpdateListFn = void (*)(void* map);
@@ -129,75 +174,35 @@ RaidSaveDataFn g_origRaidSaveData = nullptr;
 GetEnemyCafeNameFn g_origGetEnemyCafeName = nullptr;
 CafeInitFn g_origCafeInit = nullptr;
 FurnitureDataCtorFn g_origFurnitureDataCtor = nullptr;
+VoidFn g_origEnemyLayoutsLoad = nullptr;
+VoidFn g_origEnemyItemsLoad = nullptr;
 
-// Trampoline allocator (single RXW page holds up to 128 32-byte trampolines)
-uint8_t* g_trampPage = nullptr;
-size_t g_trampOffset = 0;
-
-uint8_t* allocTrampoline(size_t bytes) {
-  if (!g_trampPage) {
-    g_trampPage = static_cast<uint8_t*>(mmap(
-        nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
-        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-    if (g_trampPage == MAP_FAILED) {
-      g_trampPage = nullptr;
-      return nullptr;
-    }
-  }
-  size_t aligned = (bytes + 3u) & ~3u;
-  if (g_trampOffset + aligned > 4096u) return nullptr;
-  uint8_t* ptr = g_trampPage + g_trampOffset;
-  g_trampOffset += aligned;
-  return ptr;
-}
-
-bool writeThumbJump8(uintptr_t targetAddr, uintptr_t hookPtr) {
-  if ((targetAddr & 3u) != 0) {
-    LOGI("Refusing unaligned jump target: 0x%08x", static_cast<unsigned>(targetAddr));
-    return false;
-  }
-  if (!Memory::setProtection(reinterpret_cast<void*>(targetAddr), 12,
-                             PROT_READ | PROT_WRITE | PROT_EXEC)) {
-    return false;
-  }
-  uint8_t* p = reinterpret_cast<uint8_t*>(targetAddr);
-  // ldr.w pc, [pc, #0] -> loads [targetAddr + 4] when targetAddr % 4 == 0
-  p[0] = 0xdf;
-  p[1] = 0xf8;
-  p[2] = 0x00;
-  p[3] = 0xf0;
-  uint32_t addr = static_cast<uint32_t>(hookPtr);
-  std::memcpy(p + 4, &addr, sizeof(addr));
-  __builtin___clear_cache(reinterpret_cast<char*>(p), reinterpret_cast<char*>(p + 8));
-  return true;
-}
-
-template <typename FnPtr>
-bool hookThumb12(uintptr_t targetAddr, FnPtr hookFn, FnPtr* origOut) {
-  if ((targetAddr & 3u) != 0) {
-    LOGI("Refusing unaligned hook12 target: 0x%08x", static_cast<unsigned>(targetAddr));
-    return false;
-  }
-  uint8_t* tramp = allocTrampoline(20);
+// Custom hooks delegate trampoline management to Memory::
+bool hookLoadWithStrTramp(uintptr_t targetAddr, uintptr_t strAddr, uintptr_t resumeThumb,
+                          VoidFn hookFn, VoidFn* origOut) {
+  if ((targetAddr & 3u) != 0) return false;
+  uint8_t* tramp = Memory::allocTrampoline(24);
   if (!tramp) return false;
 
-  const uint8_t* src = reinterpret_cast<const uint8_t*>(targetAddr);
-  std::memcpy(tramp, src, 12);
-  tramp[12] = 0xdf;
-  tramp[13] = 0xf8;
-  tramp[14] = 0x00;
-  tramp[15] = 0xf0;
-  uint32_t resumeThumb = static_cast<uint32_t>((targetAddr + 12u) | 1u);
-  std::memcpy(tramp + 16, &resumeThumb, sizeof(resumeThumb));
-  __builtin___clear_cache(reinterpret_cast<char*>(tramp), reinterpret_cast<char*>(tramp + 20));
+  // tramp must be 4-byte aligned (allocTrampoline enforces this).
+  // 0x00: b570       push {r4, r5, r6, lr}
+  // 0x02: b084       sub  sp, #16
+  // 0x04: ac02       add  r4, sp, #8
+  // 0x06: 4902       ldr  r1, [pc, #8]   -> loads [tramp + 0x10] = strAddr
+  // 0x08: 1c20       movs r0, r4
+  // 0x0a: 46c0       nop
+  // 0x0c: f8df f004  ldr.w pc, [pc, #4] -> loads [tramp + 0x14] = resumeThumb
+  static const uint16_t kCode[8] = {
+      0xb570, 0xb084, 0xac02, 0x4902, 0x1c20, 0x46c0, 0xf8df, 0xf004};
+  std::memcpy(tramp, kCode, sizeof(kCode));
+  uint32_t s = static_cast<uint32_t>(strAddr);
+  uint32_t r = static_cast<uint32_t>(resumeThumb | 1u);
+  std::memcpy(tramp + 16, &s, sizeof(s));
+  std::memcpy(tramp + 20, &r, sizeof(r));
+  __builtin___clear_cache(reinterpret_cast<char*>(tramp), reinterpret_cast<char*>(tramp + 24));
 
-  *origOut = reinterpret_cast<FnPtr>(reinterpret_cast<uintptr_t>(tramp) | 1u);
-  return writeThumbJump8(targetAddr, reinterpret_cast<uintptr_t>(hookFn));
-}
-
-template <typename FnPtr>
-bool redirectThumb8(uintptr_t targetAddr, FnPtr hookFn) {
-  return writeThumbJump8(targetAddr, reinterpret_cast<uintptr_t>(hookFn));
+  *origOut = reinterpret_cast<VoidFn>(reinterpret_cast<uintptr_t>(tramp) | 1u);
+  return Memory::writeThumbJump8(targetAddr, reinterpret_cast<uintptr_t>(hookFn));
 }
 
 int clampInt(int v, int lo, int hi) {
@@ -216,7 +221,7 @@ void generateFreshCafeBatch(int playerLevel) {
     nameIndices[j] = tmp;
   }
 
-  static const int kLevelOffsets[kNumRandomCafes] = {-2, -1, 0, 0, 1, 2, 3, 4};
+  static const int kLevelOffsets[kNumRandomCafes] = {-2, -1, 0, 0, 1, 2, 3, 5};
 
   for (int i = 0; i < kNumRandomCafes; ++i) {
     SyntheticCafe& c = g_cafes[i];
@@ -226,8 +231,8 @@ void generateFreshCafeBatch(int playerLevel) {
     c.level = clampInt(playerLevel + kLevelOffsets[i] + jitter, 1, 99);
     c.rank = 1 + static_cast<int>(nextRand() % 450u);
     c.rating = 2.5f + static_cast<float>(nextRand() % 26u) * 0.1f;
+    c.seed = nextRand() | 1u;
 
-    // uid: "zcr_cafe_<index>"
     c.uid[0] = 'z'; c.uid[1] = 'c'; c.uid[2] = 'r'; c.uid[3] = '_';
     c.uid[4] = 'c'; c.uid[5] = 'a'; c.uid[6] = 'f'; c.uid[7] = 'e';
     c.uid[8] = '_'; c.uid[9] = static_cast<char>('0' + i); c.uid[10] = '\0';
@@ -257,7 +262,6 @@ const SyntheticCafe* findCafeByUid(const char* uid) {
 void syncFriendsVectorWithBatch(void* zc) {
   if (!zc) return;
 
-  // Ensure all kNumRandomCafes synthetic entries exist in ZombieCafe's FriendData vector
   for (int i = 0; i < kNumRandomCafes; ++i) {
     int count = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
     uint8_t* arr = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(zc) + 684);
@@ -276,7 +280,6 @@ void syncFriendsVectorWithBatch(void* zc) {
     }
   }
 
-  // Update each synthetic FriendData entry in place with refreshed batch fields
   int count = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
   uint8_t* arr = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(zc) + 684);
   if (!arr || count <= 0) return;
@@ -288,7 +291,9 @@ void syncFriendsVectorWithBatch(void* zc) {
     if (!cafe) continue;
 
     if (g_stringAssign) {
+      g_stringAssign(entry + 0, cafe->uid);
       g_stringAssign(entry + 36, cafe->name);
+      g_stringAssign(entry + 44, cafe->name);
     }
     *reinterpret_cast<int32_t*>(entry + 64) = cafe->level;
     *reinterpret_cast<float*>(entry + 68) = cafe->rating;
@@ -296,26 +301,303 @@ void syncFriendsVectorWithBatch(void* zc) {
     *(entry + 77) = 0;  // hasProfileImage = false (offline)
   }
 
-  // ZombieCafe::friendsDirty (+688)
   *(static_cast<uint8_t*>(zc) + 688) = 1;
 }
 
-void launchSyntheticRaid(void* zc, int theme, const char* cafeName) {
+// --- Realistic Procedural Layout Builder ---
+
+struct PendingPlacement {
+  const char* type;
+  int32_t orient;
+  int32_t x;
+  int32_t y;
+};
+
+struct LayoutBuilder {
+  int w = 9;
+  int h = 8;
+  bool floorUsed[16][16] = {{false}};
+  bool wall0Used[16] = {false};  // y == 0 (orient = 0)
+  bool wall1Used[16] = {false};  // x == w - 1 (orient = 1)
+  PendingPlacement items[160];
+  int count = 0;
+
+  void addRaw(const char* type, int orient, int x, int y) {
+    if (count < 160) {
+      items[count++] = {type, orient, x, y};
+    }
+  }
+
+  bool canPlaceFloor(int x, int y) const {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    // Keep front-right door entrance tiles clear for customers and raiders
+    if (x == w - 1 && y >= h - 2) return false;
+    if (x >= w - 2 && y == h - 1) return false;
+    return !floorUsed[x][y];
+  }
+
+  bool tryPlaceFloor(const char* type, int orient, int x, int y) {
+    if (!canPlaceFloor(x, y)) return false;
+    floorUsed[x][y] = true;
+    addRaw(type, orient, x, y);
+    return true;
+  }
+
+  bool tryPlaceWall(const char* type, int wallIdx, int pos) {
+    if (wallIdx == 0) {
+      if (pos < 0 || pos >= w || wall0Used[pos]) return false;
+      wall0Used[pos] = true;
+      addRaw(type, 0, pos, 0);
+      return true;
+    }
+    if (pos < 0 || pos >= h - 1 || wall1Used[pos]) return false;
+    wall1Used[pos] = true;
+    addRaw(type, 1, w - 1, pos);
+    return true;
+  }
+
+  void placeTableWithChairs(int tx, int ty, int style, uint32_t* rng) {
+    if (!tryPlaceFloor("T", 0, tx, ty)) return;
+    // Orientations verified against enemyLayouts.bin.mid:
+    // A=0 at (tx, ty-1), A=1 at (tx+1, ty), A=2 at (tx, ty+1), A=3 at (tx-1, ty)
+    static const int dx[4] = {0, 1, 0, -1};
+    static const int dy[4] = {-1, 0, 1, 0};
+    if (style == 0) {
+      // Opposite pair along Y
+      tryPlaceFloor("H", 0, tx + dx[0], ty + dy[0]);
+      if ((stepSeed(rng) % 3u) != 0u) tryPlaceFloor("H", 2, tx + dx[2], ty + dy[2]);
+    } else if (style == 1) {
+      // Opposite pair along X
+      tryPlaceFloor("H", 3, tx + dx[3], ty + dy[3]);
+      if ((stepSeed(rng) % 3u) != 0u) tryPlaceFloor("H", 1, tx + dx[1], ty + dy[1]);
+    } else {
+      // 2-3 chairs around booth/table
+      int skip = randRange(rng, 0, 3);
+      for (int d = 0; d < 4; ++d) {
+        if (d != skip) {
+          tryPlaceFloor("H", d, tx + dx[d], ty + dy[d]);
+        }
+      }
+    }
+  }
+};
+
+void pickRealisticCafeSize(int level, uint32_t* rng, int* outW, int* outH) {
+  // Matches real in-game expansion steps (starter 7x6 up to max 15x14).
+  struct SizeTier { int w; int h; };
+  static const SizeTier kTiers[] = {
+      {7, 6}, {8, 7}, {9, 8}, {10, 9}, {11, 10}, {12, 11}, {13, 12}, {14, 13}, {15, 14}};
+  int tier = 0;
+  if (level >= 42) tier = 8;
+  else if (level >= 32) tier = 7;
+  else if (level >= 24) tier = 6;
+  else if (level >= 18) tier = 5;
+  else if (level >= 13) tier = 4;
+  else if (level >= 8) tier = 3;
+  else if (level >= 4) tier = 2;
+  else if (level >= 2) tier = 1;
+
+  int jitter = randRange(rng, -1, 0);
+  tier = clampInt(tier + jitter, 0, 8);
+  *outW = kTiers[tier].w;
+  *outH = kTiers[tier].h;
+}
+
+void buildProceduralLayout(int level, uint32_t seed, LayoutBuilder* b) {
+  uint32_t rng = seed | 1u;
+  pickRealisticCafeSize(level, &rng, &b->w, &b->h);
+  const int W = b->w;
+  const int H = b->h;
+
+  // Target realistic item counts proportional to cafe size & player progression
+  int targetStoves = clampInt(2 + level / 9, 2, 5);
+  int targetCounters = clampInt(2 + W / 3, 3, 6);
+  int archetype = randRange(&rng, 0, 2);
+
+  if (archetype == 0) {
+    // Archetype 0: Back-right kitchen along x = W - 1, serving counter line at x = W - 3 with walkway gap
+    int kx = W - 1;
+    int stovesPlaced = 0;
+    for (int y = 0; y < H - 3 && stovesPlaced < targetStoves; ++y) {
+      if (b->tryPlaceFloor("S", 1, kx, y)) ++stovesPlaced;
+    }
+    if (!b->tryPlaceFloor("F", 1, kx, stovesPlaced)) b->tryPlaceFloor("F", 1, kx - 1, 0);
+    b->tryPlaceFloor("G", 1, kx, stovesPlaced + 1);
+
+    int cx = W - 3;
+    int aisleY = H / 2;
+    int countersPlaced = 0;
+    for (int y = 0; y < H - 1 && countersPlaced < targetCounters; ++y) {
+      if (y == aisleY) continue;  // Open kitchen pass-through
+      if (b->tryPlaceFloor("C", 1, cx, y)) ++countersPlaced;
+    }
+
+    // Dining tables on left side (x = 0 .. cx - 2) with clear aisles
+    for (int tx = 1; tx <= cx - 2; tx += 3) {
+      for (int ty = 1; ty <= H - 2; ty += 3) {
+        if ((stepSeed(&rng) % 5u) != 0u) {
+          b->placeTableWithChairs(tx, ty, randRange(&rng, 0, 2), &rng);
+        }
+      }
+    }
+  } else if (archetype == 1) {
+    // Archetype 1: Back-wall kitchen along y = 0, serving counter bar at y = 2 with center gap
+    int stovesPlaced = 0;
+    int startX = clampInt(W - 5, 1, W - 2);
+    for (int x = startX; x < W - 1 && stovesPlaced < targetStoves; ++x) {
+      if (b->tryPlaceFloor("S", 0, x, 0)) ++stovesPlaced;
+    }
+    b->tryPlaceFloor("F", 0, 0, 0);
+    b->tryPlaceFloor("G", 0, 1, 0);
+
+    int aisleX = W / 2;
+    int countersPlaced = 0;
+    for (int x = 0; x < W - 1 && countersPlaced < targetCounters; ++x) {
+      if (x == aisleX) continue;
+      if (b->tryPlaceFloor("C", 0, x, 2)) ++countersPlaced;
+    }
+
+    // Dining tables from y = 4 .. H - 1
+    for (int tx = 1; tx <= W - 3; tx += 3) {
+      for (int ty = 4; ty <= H - 2; ty += 3) {
+        b->placeTableWithChairs(tx, ty, randRange(&rng, 0, 2), &rng);
+      }
+    }
+  } else {
+    // Archetype 2: Corner kitchen (top-left) + L-counter + open cafe dining hall
+    int stovesPlaced = 0;
+    for (int x = 0; x < 3 && stovesPlaced < targetStoves; ++x) {
+      if (b->tryPlaceFloor("S", 0, x, 0)) ++stovesPlaced;
+    }
+    if (stovesPlaced < targetStoves) b->tryPlaceFloor("S", 3, 0, 1);
+    b->tryPlaceFloor("F", 0, 3, 0);
+    b->tryPlaceFloor("G", 3, 0, 2);
+
+    int countersPlaced = 0;
+    for (int y = 0; y <= 2 && countersPlaced < targetCounters; ++y) {
+      if (b->tryPlaceFloor("C", 1, 4, y)) ++countersPlaced;
+    }
+    for (int x = 1; x <= 3 && countersPlaced < targetCounters; ++x) {
+      if (b->tryPlaceFloor("C", 0, x, 3)) ++countersPlaced;
+    }
+
+    for (int tx = 6; tx <= W - 2; tx += 3) {
+      for (int ty = 1; ty <= H - 2; ty += 3) {
+        b->placeTableWithChairs(tx, ty, randRange(&rng, 0, 2), &rng);
+      }
+    }
+    for (int tx = 1; tx <= 4 && tx <= W - 3; tx += 3) {
+      if (H >= 7) b->placeTableWithChairs(tx, H - 2, randRange(&rng, 0, 1), &rng);
+    }
+  }
+
+  // Realistic perimeter extras: plants (P), ATM/trash bin (B), lamp/TV/arcade (I)
+  static const char* const kDecorTypes[3] = {"P", "B", "I"};
+  int decorTarget = clampInt(2 + W / 3, 2, 6);
+  for (int attempt = 0; attempt < 24 && decorTarget > 0; ++attempt) {
+    int px = (attempt % 2 == 0) ? randRange(&rng, 0, W - 2) : 0;
+    int py = (attempt % 2 == 1) ? randRange(&rng, 1, H - 1) : (H - 1);
+    if (b->tryPlaceFloor(kDecorTypes[attempt % 3], 0, px, py)) {
+      --decorTarget;
+    }
+  }
+
+  // Back wall decorations on y == 0 (wall 0) and x == W - 1 (wall 1)
+  static const char* const kWallTypes[3] = {"W", "L", "A"};
+  for (int x = 1; x < W - 1; x += 2) {
+    if ((stepSeed(&rng) % 3u) != 0u) {
+      b->tryPlaceWall(kWallTypes[x % 3], 0, x);
+    }
+  }
+  for (int y = 1; y < H - 2; y += 2) {
+    if ((stepSeed(&rng) % 2u) == 0u) {
+      b->tryPlaceWall(kWallTypes[(y + 1) % 3], 1, y);
+    }
+  }
+}
+
+void hook_EnemyLayoutsLoad() {
+  if (g_origEnemyLayoutsLoad) {
+    g_origEnemyLayoutsLoad();
+  }
+  if (!g_generatingSyntheticRaid || !g_baseAddr || !g_opNewArray || !g_stringDefaultCtor ||
+      !g_stringAssign || !g_enemyLayoutsUnload) {
+    return;
+  }
+
+  LayoutBuilder b;
+  buildProceduralLayout(g_activeRaidLevel, g_activeRaidSeed, &b);
+
+  g_enemyLayoutsUnload();
+
+  int totalRecords = 1 + b.count;
+  uint8_t* mem = static_cast<uint8_t*>(g_opNewArray(static_cast<uint32_t>(8 + totalRecords * 20)));
+  if (!mem) return;
+
+  *reinterpret_cast<uint32_t*>(mem) = 20u;
+  *reinterpret_cast<uint32_t*>(mem + 4) = static_cast<uint32_t>(totalRecords);
+  PlacementRecord* recs = reinterpret_cast<PlacementRecord*>(mem + 8);
+
+  for (int i = 0; i < totalRecords; ++i) {
+    g_stringDefaultCtor(recs[i].typeStr);
+  }
+  g_stringAssign(recs[0].typeStr, "");
+  recs[0].a = b.count;
+  recs[0].b = b.w;
+  recs[0].c = b.h;
+
+  for (int i = 0; i < b.count; ++i) {
+    g_stringAssign(recs[1 + i].typeStr, b.items[i].type);
+    recs[1 + i].a = b.items[i].orient;
+    recs[1 + i].b = b.items[i].x;
+    recs[1 + i].c = b.items[i].y;
+  }
+
+  *reinterpret_cast<PlacementRecord**>(g_baseAddr + 0x1dd230) = recs;
+  *reinterpret_cast<int16_t*>(g_baseAddr + 0x1dd22c) = static_cast<int16_t>(totalRecords);
+  LOGI("Generated procedural %dx%d raid layout (%d items) for lv %d theme %d",
+       b.w, b.h, b.count, g_activeRaidLevel, g_activeRaidTheme);
+}
+
+void hook_EnemyItemsLoad() {
+  if (g_origEnemyItemsLoad) {
+    g_origEnemyItemsLoad();
+  }
+  if (!g_generatingSyntheticRaid || !g_baseAddr || !g_stringAssignStr) return;
+
+  int16_t count = *reinterpret_cast<int16_t*>(g_baseAddr + 0x1dd224);
+  ItemSetRecord* items = *reinterpret_cast<ItemSetRecord**>(g_baseAddr + 0x1dd228);
+  if (!items || count <= 1) return;
+
+  int theme = clampInt(g_activeRaidTheme, 0, static_cast<int>(count) - 1);
+  if (theme != 0) {
+    g_stringAssignStr(items[0].name, items[theme].name);
+    for (int s = 0; s < 16; ++s) {
+      g_stringAssignStr(items[0].slots[s], items[theme].slots[s]);
+    }
+  }
+}
+
+void launchSyntheticRaid(void* zc, int theme, const char* cafeName, int cafeLevel, uint32_t seed) {
   if (!zc || !g_opNew || !g_raidCtor || !g_loadingCtor || !g_setNextState) return;
   if (g_haveZombies && !g_haveZombies(zc)) return;
 
   int clampedTheme = clampInt(theme, 0, kNumRaidThemes - 1);
+  int level = clampInt(cafeLevel, 1, 99);
   int raidSlot = kFirstSyntheticRaidSlot + clampedTheme;
 
   g_activeRaidSlot = raidSlot;
+  g_activeRaidTheme = clampedTheme;
+  g_activeRaidLevel = level;
+  g_activeRaidSeed = seed ? seed : (nextRand() | 1u);
   std::strncpy(g_activeRaidName, cafeName ? cafeName : "Rival Cafe", sizeof(g_activeRaidName) - 1);
   g_activeRaidName[sizeof(g_activeRaidName) - 1] = '\0';
 
   void* raid = g_opNew(kGameStateRaidSize);
   if (!raid) return;
   std::memset(raid, 0, kGameStateRaidSize);
-  // Both args must be valid 0..13 story indices; EnemyLayouts[arg2] is indexed directly in init().
-  g_raidCtor(raid, clampedTheme, clampedTheme);
+  // arg1 = cafe difficulty level (clamped inside ctor by NUM_LEVEL_OPTIONS), arg2 = layoutIdx 0
+  g_raidCtor(raid, level, 0);
 
   // Assign synthetic enemySlot >= 50 so clearEnemyData_guard & saveData skip story cafe slots
   *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 52) = raidSlot;
@@ -323,8 +605,18 @@ void launchSyntheticRaid(void* zc, int theme, const char* cafeName) {
   void* loading = g_opNew(kLoadingGameStateSize);
   if (!loading) return;
   std::memset(loading, 0, kLoadingGameStateSize);
-  // Use 3-arg ctor with flags=0 so LoadingGameState skips drawing with null font and ticks directly into raid.
   g_loadingCtor(loading, raid, nullptr, 0);
+
+  // CRITICAL: Switch vtable from LoadingGameState to GameStateLoading (+8) just like
+  // GameStateMap::tick & EnemyCafeDialog::tick so LoadingGameState::paint never
+  // dereferences null CapcomFont* mFont.
+  if (g_baseAddr) {
+    uintptr_t gameLoadingVptr = *reinterpret_cast<uintptr_t*>(g_baseAddr + 0x1d5d48);
+    if (gameLoadingVptr) {
+      *reinterpret_cast<uintptr_t*>(loading) = gameLoadingVptr + 8u;
+    }
+  }
+  *(static_cast<uint8_t*>(loading) + 0x14) = 0;
 
   g_setNextState(zc, loading);
 }
@@ -348,9 +640,20 @@ void hook_GameStateMap_updateList(void* map) {
 }
 
 void hook_GameStateRaid_init(void* raid) {
+  bool isSynthetic = false;
+  if (raid) {
+    int slot = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 52);
+    if (slot >= kFirstSyntheticRaidSlot || g_activeRaidSlot >= kFirstSyntheticRaidSlot) {
+      isSynthetic = true;
+      *(static_cast<uint8_t*>(raid) + 0x12) = 0;
+      *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 56) = 0;  // layoutIdx = 0 (not BOSS_THEME 13)
+    }
+  }
+  g_generatingSyntheticRaid = isSynthetic;
   if (g_origRaidInit) {
     g_origRaidInit(raid);
   }
+  g_generatingSyntheticRaid = false;
 }
 
 void hook_GameStateRaid_saveData(void* raid) {
@@ -383,6 +686,7 @@ extern "C" void* hook_ZombieCafe_getEnemyCafeName(void* outStr, void* zc, int id
 void hook_GameStateCafe_init(void* cafeState) {
   g_activeRaidSlot = -1;
   g_activeRaidName[0] = '\0';
+  g_generatingSyntheticRaid = false;
   if (g_origCafeInit) {
     g_origCafeInit(cafeState);
   }
@@ -419,7 +723,7 @@ void hook_CCServer_RetrieveGameStateForUniqueId(
   if (!cafe) cafe = findCafeById(friendId);
   if (!cafe) cafe = &g_cafes[nextRand() % static_cast<uint32_t>(kNumRandomCafes)];
 
-  launchSyntheticRaid(zc, cafe->theme, cafe->name);
+  launchSyntheticRaid(zc, cafe->theme, cafe->name, cafe->level, cafe->seed);
 }
 
 void hook_CCServer_RetrieveRandomGameState(
@@ -430,10 +734,13 @@ void hook_CCServer_RetrieveRandomGameState(
   if (zc) *(static_cast<uint8_t*>(zc) + 224) = 0;
   if (!zc) return;
 
+  int playerLevel = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 620);
+  int baseLvl = playerLevel > 0 ? playerLevel : 1;
+  int level = clampInt(baseLvl + static_cast<int>(nextRand() % 5u) - 1, 1, 99);
   int theme = static_cast<int>(nextRand() % static_cast<uint32_t>(kNumRaidThemes));
   const char* title = kRandomTitles[nextRand() % static_cast<uint32_t>(kNumRandomTitles)];
 
-  launchSyntheticRaid(zc, theme, title);
+  launchSyntheticRaid(zc, theme, title, level, nextRand() | 1u);
 }
 
 void* hook_FurnitureData_ctor(void* fd, void* stream, int idx, void* imgs, void* map) {
@@ -441,30 +748,39 @@ void* hook_FurnitureData_ctor(void* fd, void* stream, int idx, void* imgs, void*
     g_origFurnitureDataCtor(fd, stream, idx, imgs, map);
   }
   if (!fd) return fd;
-
   uint8_t* p = static_cast<uint8_t*>(fd);
   if (*(p + 0x44) == 10) {
-    int32_t origAmt = *reinterpret_cast<int32_t*>(p + 0x54);
+    int16_t origImg = *reinterpret_cast<int16_t*>(p + 0x3c);
+    int tier = 0;
     const char* name = "$10,000 Cash";
-    const char* desc = "Buy $10,000 Cash with Toxin.";
-    int32_t priceToxin = 5;
+    const char* desc = "Buy $10,000 Cash for Free!";
+    int32_t priceToxin = 0;
     int32_t cashAmt = 10000;
-    if (origAmt == 30) {
+    if (origImg == 64) {
+      tier = 1;
       name = "$50,000 Cash";
-      desc = "Buy $50,000 Cash with Toxin.";
-      priceToxin = 15;
+      desc = "Buy $50,000 Cash for Free!";
       cashAmt = 50000;
-    } else if (origAmt == 175) {
+    } else if (origImg == 65) {
+      tier = 2;
       name = "$250,000 Cash";
-      desc = "Buy $250,000 Cash with Toxin.";
-      priceToxin = 50;
+      desc = "Buy $250,000 Cash for Free!";
       cashAmt = 250000;
-    } else if (origAmt == 750) {
+    } else if (origImg == 66) {
+      tier = 3;
       name = "$1,000,000 Cash";
-      desc = "Buy $1,000,000 Cash with Toxin.";
-      priceToxin = 150;
+      desc = "Buy $1,000,000 Cash for Free!";
       cashAmt = 1000000;
     }
+
+    static const int16_t kCashImgIndices[4] = {81, 82, 83, 84};
+    int16_t cashIcon = kCashImgIndices[tier];
+    *reinterpret_cast<int16_t*>(p + 0x3c) = cashIcon;
+    *reinterpret_cast<int16_t*>(p + 0x3e) = cashIcon;
+    *reinterpret_cast<int16_t*>(p + 0x40) = cashIcon;
+    *reinterpret_cast<int16_t*>(p + 0x42) = cashIcon;
+    *(p + 0x58) = 0;  // furniture pack 0
+
     *(p + 0x28) = 0;
     *reinterpret_cast<int32_t*>(p + 0x34) = priceToxin;
     *(p + 0x38) = 1;
@@ -481,32 +797,43 @@ void* hook_FurnitureData_ctor(void* fd, void* stream, int idx, void* imgs, void*
 }  // namespace
 
 void installRandomMapCafes(uintptr_t base) {
+  g_baseAddr = base;
   g_opNew = reinterpret_cast<OpNewFn>((base + 0x138eac) | 1u);
+  g_opNewArray = reinterpret_cast<OpNewArrayFn>((base + 0x138ea4) | 1u);
+  g_stringDefaultCtor = reinterpret_cast<StringDefaultCtorFn>((base + 0x141b90) | 1u);
   g_stringCtor = reinterpret_cast<StringCtorFn>((base + 0x141f1c) | 1u);
   g_stringAssign = reinterpret_cast<StringAssignFn>((base + 0x142418) | 1u);
+  g_stringAssignStr = reinterpret_cast<StringAssignStrFn>((base + 0x1423f4) | 1u);
   g_addFriend = reinterpret_cast<AddFriendFn>((base + 0x12d588) | 1u);
   g_haveZombies = reinterpret_cast<HaveZombiesFn>((base + 0x11fe10) | 1u);
   g_raidCtor = reinterpret_cast<GameStateRaidCtorFn>((base + 0x0ce594) | 1u);
   g_loadingCtor = reinterpret_cast<LoadingGameStateCtorFn>((base + 0x13f590) | 1u);
   g_setNextState = reinterpret_cast<SetNextStateFn>((base + 0x139934) | 1u);
+  g_enemyLayoutsUnload = reinterpret_cast<VoidFn>((base + 0x085394) | 1u);
 
   bool ok = true;
-  ok &= hookThumb12(base + 0x0c4cb0, &hook_GameStateMap_updateList, &g_origMapUpdateList);
-  ok &= hookThumb12(base + 0x0cf824, &hook_GameStateRaid_init, &g_origRaidInit);
-  ok &= hookThumb12(base + 0x0cbbe8, &hook_GameStateRaid_saveData, &g_origRaidSaveData);
-  ok &= hookThumb12(base + 0x123388, &hook_ZombieCafe_getEnemyCafeName, &g_origGetEnemyCafeName);
-  ok &= hookThumb12(base + 0x0a88d0, &hook_GameStateCafe_init, &g_origCafeInit);
+  ok &= Memory::hookThumb12(base + 0x0c4cb0, &hook_GameStateMap_updateList, &g_origMapUpdateList);
+  ok &= Memory::hookThumb12(base + 0x0cf824, &hook_GameStateRaid_init, &g_origRaidInit);
+  ok &= Memory::hookThumb12(base + 0x0cbbe8, &hook_GameStateRaid_saveData, &g_origRaidSaveData);
+  ok &= Memory::hookThumb12(base + 0x123388, &hook_ZombieCafe_getEnemyCafeName, &g_origGetEnemyCafeName);
+  ok &= Memory::hookThumb12(base + 0x0a88d0, &hook_GameStateCafe_init, &g_origCafeInit);
 
-  ok &= redirectThumb8(base + 0x18a3dc, &hook_CCServer_IsFriendBanned);
-  ok &= redirectThumb8(base + 0x18919c, &hook_CCServer_GetFriendUniqueId);
-  ok &= redirectThumb8(base + 0x1893c8, &hook_CCServer_RetrieveGameStateForUniqueId);
-  ok &= redirectThumb8(base + 0x18928c, &hook_CCServer_RetrieveRandomGameState);
+  ok &= hookLoadWithStrTramp(base + 0x0854fc, base + 0x19f150, base + 0x085508,
+                             &hook_EnemyLayoutsLoad, &g_origEnemyLayoutsLoad);
+  ok &= hookLoadWithStrTramp(base + 0x0852f8, base + 0x19f138, base + 0x085304,
+                             &hook_EnemyItemsLoad, &g_origEnemyItemsLoad);
+
+  ok &= Memory::redirectThumb8Fn(base + 0x18a3dc, &hook_CCServer_IsFriendBanned);
+  ok &= Memory::redirectThumb8Fn(base + 0x18919c, &hook_CCServer_GetFriendUniqueId);
+  ok &= Memory::redirectThumb8Fn(base + 0x1893c8, &hook_CCServer_RetrieveGameStateForUniqueId);
+  ok &= Memory::redirectThumb8Fn(base + 0x18928c, &hook_CCServer_RetrieveRandomGameState);
 
   LOGI("RandomMapCafes hooks installed: %s", ok ? "OK" : "PARTIAL/FAILED");
 }
 
 void installFreeCashStore(uintptr_t base) {
+  g_baseAddr = base;
   g_stringAssign = reinterpret_cast<StringAssignFn>((base + 0x142418) | 1u);
-  bool ok = hookThumb12(base + 0x06435c, &hook_FurnitureData_ctor, &g_origFurnitureDataCtor);
+  bool ok = Memory::hookThumb12(base + 0x06435c, &hook_FurnitureData_ctor, &g_origFurnitureDataCtor);
   LOGI("FreeCashStore hook installed: %s", ok ? "OK" : "FAILED");
 }

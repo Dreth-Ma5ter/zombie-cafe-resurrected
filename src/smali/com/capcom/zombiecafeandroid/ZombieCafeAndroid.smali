@@ -4372,6 +4372,15 @@
 
     invoke-static {v0, v1}, Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I
 
+    invoke-static {p0, p1, p2, p3}, Lcom/capcom/zombiecafeandroid/SaveBackup;->handleActivityResult(Landroid/app/Activity;IILandroid/content/Intent;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_super
+
+    return-void
+
+    :cond_super
     invoke-super {p0, p1, p2, p3}, Landroid/app/Activity;->onActivityResult(IILandroid/content/Intent;)V
 
     return-void

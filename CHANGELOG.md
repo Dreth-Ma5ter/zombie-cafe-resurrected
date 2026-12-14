@@ -6,10 +6,11 @@ All notable fixes and improvements in **Zombie Cafe Resurrected** compared to th
 
 - **Fixed post-raid Raid Map crash (`SIGABRT` Scudo corrupted chunk header):**
   - Patched `javaMD5String` (`0x17F2FC`), `javaMD5Data` (`0x17F7C2`), and `StringUtil::stringFromUtf8` (`0x143422`) in [tool/patch_en_lib.py](tool/patch_en_lib.py) to allocate `len + 1` bytes via `malloc_z` instead of writing `buf[len] = 0` one byte past `malloc(len)` during `CCServer::SaveMyGameState` on cafe exit.
-- **Fixed crash when tapping generated cafes on the Map:**
-  - Switched synthetic raid launch in [src/lib/cpp/RandomMapCafes.cpp](src/lib/cpp/RandomMapCafes.cpp) to the 3-argument `LoadingGameState(GameState*, CapcomFont*, int)` constructor (`flags = 0`) instead of `LoadingGameState(GameState*)` (which rendered with a `NULL` font pointer).
-  - Bounded `GameStateRaid`'s `EnemyLayouts` slot parameter to `0..13` so higher-level saves never index out of bounds during `GameStateRaid::init`.
-  - Guarded `GameStateRaid::layoutState` (`clearEnemyData_guard` and `raidCooldown_guard` in [tool/patch_en_lib.py](tool/patch_en_lib.py)) and hooked `GameStateRaid::saveData` so temporary random raids (`enemySlot >= 50`) never overwrite story cafe cooldowns, story slots (`0..13`), or `raidCafe*.dat`.
+- **Fixed crash when tapping randomly generated Map cafes:**
+  - Fixed `LoadingGameState::paint` `NULL` dereference (`mFont == nullptr`) in [src/lib/cpp/RandomMapCafes.cpp](src/lib/cpp/RandomMapCafes.cpp) by switching the synthetic loading state's vtable to `_ZTV16GameStateLoading + 8` and clearing `showPercent` identically to native callers (`GameStateMap::tick`, `EnemyCafeDialog::tick`).
+  - Guarded `GameStateRaid::layoutState` (`clearEnemyData_guard` and `raidCooldown_guard` in [tool/patch_en_lib.py](tool/patch_en_lib.py)) and hooked `GameStateRaid::saveData` / `GameStateRaid::init` so temporary random raids (`enemySlot >= 50`) never collide with story cafe saves or overwrite story cooldowns.
+- **Fixed Cash pack icons in FreeToxin Store -> Specials:**
+  - Replaced the inherited green Toxin bottle icons (`63..66`) on the 4 Store Cash bundles (`$10,000`, `$50,000`, `$250,000`, `$1,000,000 Cash`) with dedicated Cash bundle sprites in `src/assets/images/furniture/81..84.png` mapped in `hook_FurnitureData_ctor`.
 - **Skipped startup EULA / disclaimer prompt:**
   - Bypassed early EULA/warning alert dialogs in `ZombieCafeAndroid.ShowAlertBox` (`src/smali/com/capcom/zombiecafeandroid/ZombieCafeAndroid.smali`) and marked EULA accepted automatically.
 
@@ -17,16 +18,19 @@ All notable fixes and improvements in **Zombie Cafe Resurrected** compared to th
 
 - **Working offline & story raids:**
   - Forced offline detection cleanly in [src/smali/com/capcom/zombiecafeandroid/URLManager.smali](src/smali/com/capcom/zombiecafeandroid/URLManager.smali) and `ZombieCafeAndroid` (`USEINTERNET = false`) so story cafes remain raidable without broken server calls.
-- **Dynamic randomly generated Map cafes (refreshed every Map open):**
-  - Hooked `GameStateMap::updateList`, `GameStateRaid::init`, `GameStateRaid::saveData`, `ZombieCafe::getEnemyCafeName`, `GameStateCafe::init`, `CCServer::IsFriendBanned`, `CCServer::GetFriendUniqueId`, `CCServer::RetrieveGameStateForUniqueId`, and `CCServer::RetrieveRandomGameState` in [src/lib/cpp/RandomMapCafes.cpp](src/lib/cpp/RandomMapCafes.cpp).
-  - Generates 8 freshly shuffled rival cafes with scaled levels and random themes each time the Map opens, and makes both individual rival cafes and **Visit Random Cafe** playable offline as raids.
+- **Procedural rival cafes & dynamic Raid Map:**
+  - Hooked `GameStateMap::updateList`, `GameStateRaid::init`, `GameStateRaid::saveData`, `EnemyLayouts::load`, `EnemyItems::load`, `ZombieCafe::getEnemyCafeName`, `GameStateCafe::init`, and `CCServer::*` in [src/lib/cpp/RandomMapCafes.cpp](src/lib/cpp/RandomMapCafes.cpp).
+  - Generates 8 freshly shuffled rival cafes each time the Map opens and procedurally builds unique cafe floorplans (expansion sizes `7x6` up to `15x14` scaled to cafe level, themed buildable kitchens, serving counters, dining sets, wall/floor decor, realistic zombie staff, and customers) playable offline via both individual rival cafes and **Visit Random Cafe**.
+- **Save Backup (Export & Import `.zip` saves):**
+  - Replaced the dead offline Facebook Connect button inside **Options** (`SAVE DATA` -> `BACKUP`) with a cross-version Android Storage Access Framework (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) backup manager in [src/lib/cpp/SaveBackup.cpp](src/lib/cpp/SaveBackup.cpp) and [src/smali/com/capcom/zombiecafeandroid/SaveBackup.smali](src/smali/com/capcom/zombiecafeandroid/SaveBackup.smali).
+  - Exports all active save files (`*.dat`, `*.caf`, `BACKUP*`) and `Options.xml` settings into a standard `.zip` archive (supports both `STORE` and `DEFLATE` on import, validates save entries & CRC-32 checksums, restores atomically, and cleanly restarts the game).
 - **Two APK variants (`FreeToxin` and `Standard`):**
   - Added CMake toggle `ZCR_FREE_TOXIN` in [src/lib/cpp/CMakeLists.txt](src/lib/cpp/CMakeLists.txt) and dual-APK builds in [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml).
   - **`ZombieCafe-Resurrected-FreeToxin.apk` (`ZCR_FREE_TOXIN=ON`):**
-    - Enables the `+` Toxin purchase dialog (`BuyToxinDialog`), labels all 5 packs `FREE`, removes purchase cooldown checks (`ZombieCafe::isPurchaseTooFrequent`), and credits `50 / 125 / 350 / 800 / 2000` Toxin directly on tap without leaving the cafe (`BuyToxin` / `CC_Android.fromNative_BuyStuff`).
-    - Restores `zc->cash` (`+0x1ac`) handling in `GameStateCafe::completeStorePurchase` and hooks `FurnitureData` (`0x06435c`) via `installFreeCashStore` so **Store -> Specials** offers **\$10,000**, **\$50,000**, **\$250,000**, and **\$1,000,000 Cash** packs for `5 / 15 / 50 / 150` Toxin.
+    - Enables the `+` Toxin purchase dialog (`BuyToxinDialog`), labels all 5 packs `FREE`, removes purchase cooldown checks (`ZombieCafe::isPurchaseTooFrequent`), and credits `50 / 125 / 350 / 800 / 2000` Toxin directly on tap (`BuyToxin` / `CC_Android.fromNative_BuyStuff`).
+    - Restores `zc->cash` (`+0x1ac`) handling in `GameStateCafe::completeStorePurchase` and converts **Store -> Specials** `Type 10` items into free **\$10,000**, **\$50,000**, **\$250,000**, and **\$1,000,000 Cash** packs with dedicated Cash icons.
   - **`ZombieCafe-Resurrected-Standard.apk` (`ZCR_FREE_TOXIN=OFF`):**
-    - Keeps `BuyToxinDialog::show()` disabled for standard progression while retaining all crash, offline raid, random Map cafe, and Android compatibility fixes.
+    - Keeps `BuyToxinDialog::show()` disabled for standard progression while retaining all crash, procedural Map cafe, Save Backup, and Android compatibility improvements.
 
 ## Android Compatibility & Build Size
 

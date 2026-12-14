@@ -9,6 +9,7 @@
 #include <sys/mman.h>
 #include "Memory.h"
 #include "RandomMapCafes.h"
+#include "SaveBackup.h"
 
 #ifndef ZCR_FREE_TOXIN
 #define ZCR_FREE_TOXIN 1
@@ -99,5 +100,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
   __builtin___clear_cache((char*)(base + 0x0013d3ae), (char*)(base + 0x0013d3b8));
   __builtin___clear_cache((char*)(base + 0x13d530), (char*)(base + 0x13d9f2));
   installRandomMapCafes(base);
+  installSaveBackup(base, vm);
   return JNI_VERSION_1_4;
 }

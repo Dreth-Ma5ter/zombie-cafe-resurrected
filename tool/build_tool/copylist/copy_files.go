@@ -415,6 +415,7 @@ func GetCopyFiles() []string {
 		"smali/com/capcom/zombiecafeandroid/R$string.smali",
 		"smali/com/capcom/zombiecafeandroid/R$xml.smali",
 		"smali/com/capcom/zombiecafeandroid/ReloadTask.smali",
+		"smali/com/capcom/zombiecafeandroid/SaveBackup.smali",
 		"smali/com/capcom/zombiecafeandroid/SmurfsGLSurfaceView.smali",
 		"smali/com/capcom/zombiecafeandroid/SoundManager.smali",
 		"smali/com/capcom/zombiecafeandroid/URLManager.smali",

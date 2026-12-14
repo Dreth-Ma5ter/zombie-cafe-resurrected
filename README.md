@@ -12,14 +12,15 @@ Download prebuilt APKs from the [Releases](https://github.com/Dreth-Ma5ter/zombi
 
 | Variant | Artifact File | Differences |
 | --- | --- | --- |
-| **Free Toxin + Cash** | `ZombieCafe-Resurrected-FreeToxin.apk` | Opens the Toxin purchase menu (`+`) with all 5 packs marked `FREE`, no cooldown, and converts **Store -> Specials** `Type 10` bundles into **\$10,000 – \$1,000,000 Cash** packs bought with Toxin |
-| **Standard** | `ZombieCafe-Resurrected-Standard.apk` | Keeps `BuyToxinDialog` disabled for normal progression while including all stability, raid, map, and Android compatibility fixes |
+| **Free Toxin + Cash** | `ZombieCafe-Resurrected-FreeToxin.apk` | Opens the Toxin purchase menu (`+`) with all 5 packs marked `FREE`, no cooldown, and converts **Store -> Specials** `Type 10` bundles into free **\$10,000 – \$1,000,000 Cash** packs with dedicated Cash icons |
+| **Standard** | `ZombieCafe-Resurrected-Standard.apk` | Keeps `BuyToxinDialog` disabled for normal progression while including all stability, procedural raid, Save Backup, and Android compatibility fixes |
 
 ## Key Fixes Over Upstream
 
-- **Post-raid Map crash fixed:** Patched 1-byte heap overflows in `javaMD5String`, `javaMD5Data`, and `StringUtil::stringFromUtf8` that triggered Android Scudo chunk-header `SIGABRT` crashes on leaving the cafe.
+- **Post-raid & Map crashes fixed:** Patched 1-byte heap overflows in `javaMD5String`, `javaMD5Data`, and `StringUtil::stringFromUtf8` that triggered Android Scudo chunk-header `SIGABRT` crashes on leaving the cafe, and fixed `LoadingGameState` `mFont` `NULL` dereference when tapping rival Map cafes.
 - **Working offline & story raids:** Story cafes remain raidable offline without hanging on dead server endpoints, and the startup EULA/disclaimer popup is skipped automatically.
-- **Dynamic random Map cafes:** Opening the Raid Map generates and refreshes 8 rival cafes scaled near your cafe level (plus **Visit Random Cafe**) playable offline, isolated from story cafe saves (`raidCafe*.dat`) and cooldown timers.
+- **Procedural rival Map cafes:** Opening the Raid Map refreshes 8 rival cafes scaled near your cafe level (plus **Visit Random Cafe**) with procedurally generated realistic interiors (`7x6`–`15x14`), themed furniture, cooking dishes, and zombie staff, isolated from story cafe saves (`raidCafe*.dat`).
+- **Save Backup (Export / Import `.zip`):** Added **Options -> Save Data -> Backup** using Android Storage Access Framework (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) so saves (`*.dat`, `*.caf`, `BACKUP*`, `Options.xml`) can be backed up and restored across devices on Android 5–17.
 - **Android 14–17 compatibility & smaller APK:** Updated manifest `exported` flags and `AlarmReceiver` notifications (`Notification.Builder` on API 23+), stripped dead third-party ad/IAP SDKs (`Amazon`, `Chartboost`, `Fiksu`, `Billing`, `PayPal` data blobs), preserved indexed PNG color palettes with `optipng -nc`, and added automated CI builds.
 
 ## Repository Map

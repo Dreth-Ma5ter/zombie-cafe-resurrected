@@ -4,7 +4,7 @@ project("ZombieCafeExtension")
 
 option(ZCR_FREE_TOXIN "Enable free Toxin purchase menu" ON)
 
-set(SOURCE_FILES ZombieCafeExtension.cpp Memory.cpp RandomMapCafes.cpp)
+set(SOURCE_FILES ZombieCafeExtension.cpp Memory.cpp RandomMapCafes.cpp SaveBackup.cpp)
 
 add_library(${PROJECT_NAME} SHARED
             ${SOURCE_FILES})
@@ -14,4 +14,4 @@ target_compile_options(${PROJECT_NAME} PRIVATE -Os -ffunction-sections -fdata-se
 target_link_options(${PROJECT_NAME} PRIVATE -Wl,--gc-sections,-s)
 target_include_directories(ZombieCafeExtension PRIVATE)
 
-target_link_libraries(ZombieCafeExtension android log)
+target_link_libraries(ZombieCafeExtension android log z)

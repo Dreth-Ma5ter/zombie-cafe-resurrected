@@ -10,22 +10,23 @@
 #define LOGI(...) \
   ((void)__android_log_print(ANDROID_LOG_INFO, "zombieCafeExtension Memory::", __VA_ARGS__))
 
-
-
 namespace Memory {
-    
-    #define LIBRARY_ADDRESS_BY_HANDLE(dlhandle) ((NULL == dlhandle) ? NULL : (void*)*(size_t const*)(dlhandle))
+
     #define _SYS_PAGE_SIZE_ (sysconf(_SC_PAGE_SIZE))
     #define _PAGE_START_OF_(x) ((uintptr_t)x & ~(uintptr_t)(_SYS_PAGE_SIZE_ - 1))
     #define _PAGE_END_OF_(x, len) (_PAGE_START_OF_((uintptr_t)x + len - 1))
     #define _PAGE_LEN_OF_(x, len) (_PAGE_END_OF_(x, len) - _PAGE_START_OF_(x) + _SYS_PAGE_SIZE_)
-    #define _PAGE_OFFSET_OF_(x) ((uintptr_t)x - _PAGE_START_OF_(x))
+
+    namespace {
+        uint8_t* g_trampPage = nullptr;
+        size_t g_trampOffset = 0;
+    }
 
     void* getBaseAddress() {
         void* handle = dlopen("libZombieCafeAndroid.so", RTLD_LAZY);
         void* p_onLoad = dlsym(handle, "JNI_OnLoad");
         Dl_info info;
-  
+
         dladdr(p_onLoad, &info);
         return info.dli_fbase;
     }
@@ -38,23 +39,85 @@ namespace Memory {
     }
 
     bool setNop(void* address, size_t length) {
-        void* buf = malloc(length);
-        for(int i = 0; i < length; i += 1) {
-            char byte = i % 2 == 0 ? 0x00 : 0xBf;
-            LOGI("Filling nop: %x", (int)byte);
-            *(char*)(((int)buf) + i) = byte;
-        }   
-
-        LOGI("Created nop: %x", *(int*)buf);
-
+        uint8_t* buf = static_cast<uint8_t*>(malloc(length));
+        if (!buf) return false;
+        for (size_t i = 0; i < length; ++i) {
+            buf[i] = (i % 2 == 0) ? 0x00 : 0xBF;
+        }
         setProtection(address, length, PROT_READ | PROT_WRITE | PROT_EXEC);
         std::memcpy(address, buf, length);
-
+        __builtin___clear_cache(static_cast<char*>(address), static_cast<char*>(address) + length);
+        free(buf);
         return true;
-    }   
+    }
 
-    void *memcpyProtected(void * to, const void * from, size_t len) {
+    void* memcpyProtected(void* to, const void* from, size_t len) {
         setProtection(to, len, PROT_READ | PROT_WRITE | PROT_EXEC);
-        return std::memcpy(to, from, len);
+        void* res = std::memcpy(to, from, len);
+        __builtin___clear_cache(static_cast<char*>(to), static_cast<char*>(to) + len);
+        return res;
+    }
+
+    uint8_t* allocTrampoline(size_t bytes) {
+        if (!g_trampPage) {
+            g_trampPage = static_cast<uint8_t*>(mmap(
+                nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+            if (g_trampPage == MAP_FAILED) {
+                g_trampPage = nullptr;
+                return nullptr;
+            }
+        }
+        size_t aligned = (bytes + 3u) & ~3u;
+        if (g_trampOffset + aligned > 4096u) return nullptr;
+        uint8_t* ptr = g_trampPage + g_trampOffset;
+        g_trampOffset += aligned;
+        return ptr;
+    }
+
+    bool writeThumbJump8(uintptr_t targetAddr, uintptr_t hookPtr) {
+        if ((targetAddr & 3u) != 0) {
+            LOGI("Refusing unaligned jump target: 0x%08x", static_cast<unsigned>(targetAddr));
+            return false;
+        }
+        if (!setProtection(reinterpret_cast<void*>(targetAddr), 12,
+                           PROT_READ | PROT_WRITE | PROT_EXEC)) {
+            return false;
+        }
+        uint8_t* p = reinterpret_cast<uint8_t*>(targetAddr);
+        p[0] = 0xdf;
+        p[1] = 0xf8;
+        p[2] = 0x00;
+        p[3] = 0xf0;
+        uint32_t addr = static_cast<uint32_t>(hookPtr);
+        std::memcpy(p + 4, &addr, sizeof(addr));
+        __builtin___clear_cache(reinterpret_cast<char*>(p), reinterpret_cast<char*>(p + 8));
+        return true;
+    }
+
+    bool redirectThumb8(uintptr_t targetAddr, const void* hookFn) {
+        return writeThumbJump8(targetAddr, reinterpret_cast<uintptr_t>(hookFn));
+    }
+
+    bool hookThumb12Raw(uintptr_t targetAddr, const void* hookFn, void** origOut) {
+        if ((targetAddr & 3u) != 0) {
+            LOGI("Refusing unaligned hook12 target: 0x%08x", static_cast<unsigned>(targetAddr));
+            return false;
+        }
+        uint8_t* tramp = allocTrampoline(20);
+        if (!tramp) return false;
+
+        const uint8_t* src = reinterpret_cast<const uint8_t*>(targetAddr);
+        std::memcpy(tramp, src, 12);
+        tramp[12] = 0xdf;
+        tramp[13] = 0xf8;
+        tramp[14] = 0x00;
+        tramp[15] = 0xf0;
+        uint32_t resumeThumb = static_cast<uint32_t>((targetAddr + 12u) | 1u);
+        std::memcpy(tramp + 16, &resumeThumb, sizeof(resumeThumb));
+        __builtin___clear_cache(reinterpret_cast<char*>(tramp), reinterpret_cast<char*>(tramp + 20));
+
+        *origOut = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(tramp) | 1u);
+        return writeThumbJump8(targetAddr, reinterpret_cast<uintptr_t>(hookFn));
     }
 }
