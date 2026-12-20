@@ -28,7 +28,7 @@
 
 # virtual methods
 .method public onReceive(Landroid/content/Context;Landroid/content/Intent;)V
-    .locals 8
+    .locals 10
 
     const-string v0, "===================="
 
@@ -131,6 +131,15 @@
 
     const/4 v7, 0x0
 
+    sget v8, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v9, 0x17
+
+    if-lt v8, v9, :cond_pi_flag
+
+    const/high16 v7, 0x4000000
+
+    :cond_pi_flag
     invoke-static {p1, v6, v5, v7}, Landroid/app/PendingIntent;->getActivity(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
 
     move-result-object v5
@@ -181,10 +190,43 @@
     goto :goto_notify
 
     :cond_builder
+    const/16 v4, 0x1a
+
+    if-lt v3, v4, :cond_builder_legacy
+
+    const-string v6, "zombie_cafe_alerts"
+
+    const-string v7, "notification"
+
+    invoke-virtual {p1, v7}, Landroid/content/Context;->getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+
+    move-result-object v7
+
+    check-cast v7, Landroid/app/NotificationManager;
+
+    if-eqz v7, :cond_new_chan_builder
+
+    new-instance v8, Landroid/app/NotificationChannel;
+
+    const/4 v9, 0x3
+
+    invoke-direct {v8, v6, v0, v9}, Landroid/app/NotificationChannel;-><init>(Ljava/lang/String;Ljava/lang/CharSequence;I)V
+
+    invoke-virtual {v7, v8}, Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V
+
+    :cond_new_chan_builder
+    new-instance v3, Landroid/app/Notification$Builder;
+
+    invoke-direct {v3, p1, v6}, Landroid/app/Notification$Builder;-><init>(Landroid/content/Context;Ljava/lang/String;)V
+
+    goto :cond_builder_config
+
+    :cond_builder_legacy
     new-instance v3, Landroid/app/Notification$Builder;
 
     invoke-direct {v3, p1}, Landroid/app/Notification$Builder;-><init>(Landroid/content/Context;)V
 
+    :cond_builder_config
     const v4, 0x7f020003
 
     invoke-virtual {v3, v4}, Landroid/app/Notification$Builder;->setSmallIcon(I)Landroid/app/Notification$Builder;

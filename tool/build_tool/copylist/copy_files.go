@@ -140,7 +140,7 @@ func GetCopyFiles() []string {
 		"assets/iphone4/glow.png",
 		"assets/iphone4/line.png",
 		"assets/line.png",
-		"lib/armeabi/libZombieCafeAndroid.so",
+		"lib/armeabi-v7a/libZombieCafeAndroid.so",
 		"res/drawable/facebook_icon.png",
 		"res/drawable/game_icon.png",
 		"res/drawable/icon_72.png",

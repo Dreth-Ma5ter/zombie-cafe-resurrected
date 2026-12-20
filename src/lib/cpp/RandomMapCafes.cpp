@@ -18,8 +18,11 @@ constexpr int kFirstSyntheticFriendId = 1001;
 constexpr int kFirstSyntheticRaidSlot = 50;
 constexpr int kNumRaidThemes = 14;
 constexpr size_t kFriendDataStride = 92;
+constexpr size_t kZombieCafePlayerLevelOffset = 432;  // 0x1b0
 constexpr size_t kGameStateRaidSize = 348;
 constexpr size_t kLoadingGameStateSize = 44;
+constexpr uintptr_t kGameStateMapVtableOff = 0x1d4250u;
+constexpr uintptr_t kGameStateFriendCafeVtableOff = 0x1d40d0u;
 
 // Capcom String is 8 bytes on armeabi; PlacementRecord is 20 bytes; ItemSet is 136 bytes.
 struct PlacementRecord {
@@ -260,15 +263,23 @@ const SyntheticCafe* findCafeByUid(const char* uid) {
   return nullptr;
 }
 
+int readPlayerLevel(const void* zc) {
+  if (!zc) return 1;
+  int lvl = *reinterpret_cast<const int32_t*>(
+      static_cast<const uint8_t*>(zc) + kZombieCafePlayerLevelOffset);
+  return clampInt(lvl, 1, 99);
+}
+
 void syncFriendsVectorWithBatch(void* zc) {
   if (!zc) return;
 
   for (int i = 0; i < kNumRandomCafes; ++i) {
-    int count = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
+    // zc+680 (0x2a8) stores lastIndex (-1 when empty, count - 1 otherwise).
+    int lastIndex = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
     uint8_t* arr = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(zc) + 684);
     bool found = false;
-    if (arr && count > 0) {
-      for (int s = 0; s < count; ++s) {
+    if (arr && lastIndex >= 0) {
+      for (int s = 0; s <= lastIndex; ++s) {
         int slotId = *reinterpret_cast<int32_t*>(arr + static_cast<size_t>(s) * kFriendDataStride + 24);
         if (slotId == g_cafes[i].id) {
           found = true;
@@ -281,11 +292,11 @@ void syncFriendsVectorWithBatch(void* zc) {
     }
   }
 
-  int count = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
+  int lastIndex = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 680);
   uint8_t* arr = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(zc) + 684);
-  if (!arr || count <= 0) return;
+  if (!arr || lastIndex < 0) return;
 
-  for (int s = 0; s < count; ++s) {
+  for (int s = 0; s <= lastIndex; ++s) {
     uint8_t* entry = arr + static_cast<size_t>(s) * kFriendDataStride;
     int slotId = *reinterpret_cast<int32_t*>(entry + 24);
     const SyntheticCafe* cafe = findCafeById(static_cast<uint32_t>(slotId));
@@ -293,7 +304,7 @@ void syncFriendsVectorWithBatch(void* zc) {
 
     if (g_stringAssign) {
       g_stringAssign(entry + 0, cafe->uid);
-      g_stringAssign(entry + 36, cafe->name);
+      g_stringAssign(entry + 36, cafe->uid);
       g_stringAssign(entry + 44, cafe->name);
     }
     *reinterpret_cast<int32_t*>(entry + 64) = cafe->level;
@@ -642,16 +653,25 @@ void launchSyntheticRaid(void* zc, int theme, const char* cafeName, int cafeLeve
 
 // --- Hook Functions ---
 
+void clearCallerPendingFlag(void* callerState) {
+  if (!callerState || !g_baseAddr) return;
+  uintptr_t vptr = *reinterpret_cast<uintptr_t*>(callerState);
+  if (vptr == g_baseAddr + kGameStateMapVtableOff + 8u) {
+    *(static_cast<uint8_t*>(callerState) + 0x1db) = 0;
+  } else if (vptr == g_baseAddr + kGameStateFriendCafeVtableOff + 8u) {
+    *(static_cast<uint8_t*>(callerState) + 0x214) = 0;
+  }
+}
+
 void hook_GameStateMap_updateList(void* map) {
   if (map) {
     void* zc = *reinterpret_cast<void**>(static_cast<uint8_t*>(map) + 12);
     if (zc) {
-      int playerLevel = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 620);
-      generateFreshCafeBatch(playerLevel > 0 ? playerLevel : 1);
+      generateFreshCafeBatch(readPlayerLevel(zc));
       syncFriendsVectorWithBatch(zc);
       *(static_cast<uint8_t*>(zc) + 224) = 0;
     }
-    *(static_cast<uint8_t*>(map) + 0x1db) = 0;
+    clearCallerPendingFlag(map);
   }
   if (g_origMapUpdateList) {
     g_origMapUpdateList(map);
@@ -662,7 +682,7 @@ void hook_GameStateRaid_init(void* raid) {
   bool isSynthetic = false;
   if (raid) {
     int slot = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 52);
-    if (slot >= kFirstSyntheticRaidSlot || g_activeRaidSlot >= kFirstSyntheticRaidSlot) {
+    if (slot >= kFirstSyntheticRaidSlot) {
       isSynthetic = true;
       *(static_cast<uint8_t*>(raid) + 0x12) = 0;
       *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 56) = 0;  // layoutIdx = 0 (not BOSS_THEME 13)
@@ -678,7 +698,7 @@ void hook_GameStateRaid_init(void* raid) {
 void hook_GameStateRaid_saveData(void* raid) {
   if (raid) {
     int slot = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(raid) + 52);
-    if (slot >= kFirstSyntheticRaidSlot || g_activeRaidSlot >= kFirstSyntheticRaidSlot) {
+    if (slot >= kFirstSyntheticRaidSlot) {
       return;
     }
   }
@@ -729,13 +749,12 @@ void hook_CCServer_RetrieveGameStateForUniqueId(
     void* map, uint32_t friendId) {
   if (!map) return;
   void* zc = *reinterpret_cast<void**>(static_cast<uint8_t*>(map) + 12);
-  *(static_cast<uint8_t*>(map) + 0x1db) = 0;
+  clearCallerPendingFlag(map);
   if (zc) *(static_cast<uint8_t*>(zc) + 224) = 0;
   if (!zc) return;
 
   if (!g_cafesInitialized) {
-    int playerLevel = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 620);
-    generateFreshCafeBatch(playerLevel > 0 ? playerLevel : 1);
+    generateFreshCafeBatch(readPlayerLevel(zc));
   }
 
   const SyntheticCafe* cafe = findCafeByUid(uid);
@@ -746,15 +765,14 @@ void hook_CCServer_RetrieveGameStateForUniqueId(
 }
 
 void hook_CCServer_RetrieveRandomGameState(
-    void* /*ccServer*/, void* /*onOk*/, void* /*onFail*/, void* map, int /*arg4*/) {
-  if (!map) return;
-  void* zc = *reinterpret_cast<void**>(static_cast<uint8_t*>(map) + 12);
-  *(static_cast<uint8_t*>(map) + 0x1db) = 0;
+    void* /*ccServer*/, void* /*onOk*/, void* /*onFail*/, void* callerState, int /*arg4*/) {
+  if (!callerState) return;
+  void* zc = *reinterpret_cast<void**>(static_cast<uint8_t*>(callerState) + 12);
+  clearCallerPendingFlag(callerState);
   if (zc) *(static_cast<uint8_t*>(zc) + 224) = 0;
   if (!zc) return;
 
-  int playerLevel = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(zc) + 620);
-  int baseLvl = playerLevel > 0 ? playerLevel : 1;
+  int baseLvl = readPlayerLevel(zc);
   int level = clampInt(baseLvl + static_cast<int>(nextRand() % 5u) - 1, 1, 99);
   int theme = static_cast<int>(nextRand() % static_cast<uint32_t>(kNumRaidThemes));
   const char* title = kRandomTitles[nextRand() % static_cast<uint32_t>(kNumRandomTitles)];

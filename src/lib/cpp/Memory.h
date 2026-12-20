@@ -11,6 +11,7 @@ namespace Memory {
     void* memcpyProtected(void* to, const void* from, size_t len);
 
     uint8_t* allocTrampoline(size_t bytes);
+    bool finalizeTrampolines();
     bool writeThumbJump8(uintptr_t targetAddr, uintptr_t hookPtr);
     bool redirectThumb8(uintptr_t targetAddr, const void* hookFn);
     bool hookThumb12Raw(uintptr_t targetAddr, const void* hookFn, void** origOut);

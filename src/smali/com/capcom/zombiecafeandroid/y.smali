@@ -19,6 +19,14 @@
 .method public final uncaughtException(Ljava/lang/Thread;Ljava/lang/Throwable;)V
     .locals 4
 
+    invoke-virtual {p2}, Ljava/lang/Throwable;->printStackTrace()V
+
+    const-string v0, "error"
+
+    const-string v1, "Uncaught exception"
+
+    invoke-static {v0, v1, p2}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
     :try_start_0
     new-instance v0, Ljava/io/File;
 
@@ -53,10 +61,8 @@
     move-result-object v0
 
     invoke-static {v1, v0}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    invoke-virtual {p2}, Ljava/lang/Throwable;->printStackTrace()V
     :try_end_0
-    .catch Ljava/io/IOException; {:try_start_0 .. :try_end_0} :catch_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0
 
     :goto_0
     return-void
@@ -66,7 +72,7 @@
 
     const-string v1, "error"
 
-    const-string v2, "Huh?"
+    const-string v2, "Dump skipped"
 
     invoke-static {v1, v2, v0}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
 

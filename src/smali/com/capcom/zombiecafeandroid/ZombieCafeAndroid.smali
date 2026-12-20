@@ -2717,7 +2717,7 @@
 .end method
 
 .method public static deleteNotification()V
-    .locals 5
+    .locals 6
 
     const/4 v1, 0x0
 
@@ -2777,9 +2777,22 @@
 
     sget-object v3, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CONTEXT:Landroid/content/Context;
 
+    const/4 v5, 0x0
+
+    sget v1, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v4, 0x17
+
+    if-lt v1, v4, :cond_del_pi_flag
+
+    const/high16 v5, 0x4000000
+
+    :cond_del_pi_flag
+    const/4 v1, 0x0
+
     const v4, 0x2f145
 
-    invoke-static {v3, v4, v2, v1}, Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
+    invoke-static {v3, v4, v2, v5}, Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
 
     move-result-object v3
 
@@ -2897,7 +2910,7 @@
 .end method
 
 .method public static sendNotification(ILjava/lang/String;II)V
-    .locals 6
+    .locals 7
 
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -3054,6 +3067,15 @@
 
     const/high16 v4, 0x10000000
 
+    sget v5, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v6, 0x17
+
+    if-lt v5, v6, :cond_send_pi_flag
+
+    const/high16 v4, 0x14000000
+
+    :cond_send_pi_flag
     invoke-static {v2, v3, v1, v4}, Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
 
     move-result-object v1
@@ -4952,7 +4974,25 @@
 
     iget-object v1, p0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->h:Landroid/content/BroadcastReceiver;
 
+    :try_start_recv
+    sget v2, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v4, 0x21
+
+    if-lt v2, v4, :cond_legacy_recv
+
+    const/4 v2, 0x4
+
+    invoke-virtual {p0, v1, v0, v2}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;
+
+    goto :goto_recv_done
+
+    :cond_legacy_recv
     invoke-virtual {p0, v1, v0}, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;
+    :try_end_recv
+    .catch Ljava/lang/Throwable; {:try_start_recv .. :try_end_recv} :catch_recv
+
+    :goto_recv_done
 
     sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->CONTEXT:Landroid/content/Context;
 
@@ -5017,6 +5057,7 @@
 
     invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
 
+    :try_start_wv1
     sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->d:Landroid/webkit/WebView;
 
     if-nez v0, :cond_2
@@ -5163,6 +5204,8 @@
     sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->d:Landroid/webkit/WebView;
 
     invoke-virtual {v0, v6}, Landroid/webkit/WebView;->setVisibility(I)V
+    :try_end_wv1
+    .catch Ljava/lang/Throwable; {:try_start_wv1 .. :try_end_wv1} :catch_wv
 
     :cond_2
     :goto_2
@@ -5202,6 +5245,7 @@
     goto/16 :goto_0
 
     :cond_4
+    :try_start_wv2
     sget-object v0, Lcom/capcom/zombiecafeandroid/ZombieCafeAndroid;->d:Landroid/webkit/WebView;
 
     const-string v1, "file:///android_asset/data/help_google.html"
@@ -5222,6 +5266,30 @@
     const/16 v1, 0x8
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setVisibility(I)V
+    :try_end_wv2
+    .catch Ljava/lang/Throwable; {:try_start_wv2 .. :try_end_wv2} :catch_wv
+
+    goto :goto_2
+
+    :catch_recv
+    move-exception v0
+
+    const-string v1, "ZombieCafeAndroid"
+
+    const-string v2, "registerReceiver failed"
+
+    invoke-static {v1, v2, v0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    goto :goto_recv_done
+
+    :catch_wv
+    move-exception v0
+
+    const-string v1, "ZombieCafeAndroid"
+
+    const-string v2, "WebView init skipped"
+
+    invoke-static {v1, v2, v0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
 
     goto :goto_2
 .end method

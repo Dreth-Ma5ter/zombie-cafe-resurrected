@@ -12,14 +12,19 @@
 
 namespace Memory {
 
-    #define _SYS_PAGE_SIZE_ (sysconf(_SC_PAGE_SIZE))
-    #define _PAGE_START_OF_(x) ((uintptr_t)x & ~(uintptr_t)(_SYS_PAGE_SIZE_ - 1))
-    #define _PAGE_END_OF_(x, len) (_PAGE_START_OF_((uintptr_t)x + len - 1))
-    #define _PAGE_LEN_OF_(x, len) (_PAGE_END_OF_(x, len) - _PAGE_START_OF_(x) + _SYS_PAGE_SIZE_)
-
     namespace {
         uint8_t* g_trampPage = nullptr;
+        size_t g_trampPageSize = 0;
         size_t g_trampOffset = 0;
+        bool g_trampFinalized = false;
+
+        size_t getPageSize() {
+            static const size_t kPageSize = []() {
+                long ps = sysconf(_SC_PAGESIZE);
+                return (ps > 0) ? static_cast<size_t>(ps) : static_cast<size_t>(4096);
+            }();
+            return kPageSize;
+        }
     }
 
     void* getBaseAddress() {
@@ -32,9 +37,17 @@ namespace Memory {
     }
 
     bool setProtection(void* address, size_t length, int protection) {
-        uintptr_t pageStart = _PAGE_START_OF_(address);
-        uintptr_t pageLen = _PAGE_LEN_OF_(address, length);
-        int ret = mprotect(reinterpret_cast<void *>(pageStart), pageLen, protection);
+        if (length == 0) return true;
+        const size_t pageSize = getPageSize();
+        const uintptr_t start = reinterpret_cast<uintptr_t>(address);
+        const uintptr_t pageStart = start & ~static_cast<uintptr_t>(pageSize - 1u);
+        const uintptr_t pageEnd = (start + length - 1u) & ~static_cast<uintptr_t>(pageSize - 1u);
+        const size_t pageLen = static_cast<size_t>(pageEnd - pageStart) + pageSize;
+        int ret = mprotect(reinterpret_cast<void*>(pageStart), pageLen, protection);
+        if (ret != 0) {
+            LOGI("mprotect(0x%08x, 0x%x, %d) failed", static_cast<unsigned>(pageStart),
+                 static_cast<unsigned>(pageLen), protection);
+        }
         return ret == 0;
     }
 
@@ -44,7 +57,10 @@ namespace Memory {
         for (size_t i = 0; i < length; ++i) {
             buf[i] = (i % 2 == 0) ? 0x00 : 0xBF;
         }
-        setProtection(address, length, PROT_READ | PROT_WRITE | PROT_EXEC);
+        if (!setProtection(address, length, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+            free(buf);
+            return false;
+        }
         std::memcpy(address, buf, length);
         __builtin___clear_cache(static_cast<char*>(address), static_cast<char*>(address) + length);
         free(buf);
@@ -52,7 +68,9 @@ namespace Memory {
     }
 
     void* memcpyProtected(void* to, const void* from, size_t len) {
-        setProtection(to, len, PROT_READ | PROT_WRITE | PROT_EXEC);
+        if (!setProtection(to, len, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+            return nullptr;
+        }
         void* res = std::memcpy(to, from, len);
         __builtin___clear_cache(static_cast<char*>(to), static_cast<char*>(to) + len);
         return res;
@@ -60,19 +78,42 @@ namespace Memory {
 
     uint8_t* allocTrampoline(size_t bytes) {
         if (!g_trampPage) {
+            g_trampPageSize = getPageSize();
             g_trampPage = static_cast<uint8_t*>(mmap(
-                nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+                nullptr, g_trampPageSize, PROT_READ | PROT_WRITE,
                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
             if (g_trampPage == MAP_FAILED) {
                 g_trampPage = nullptr;
+                g_trampPageSize = 0;
                 return nullptr;
             }
+            g_trampFinalized = false;
+        } else if (g_trampFinalized) {
+            if (mprotect(g_trampPage, g_trampPageSize, PROT_READ | PROT_WRITE) != 0) {
+                return nullptr;
+            }
+            g_trampFinalized = false;
         }
         size_t aligned = (bytes + 3u) & ~3u;
-        if (g_trampOffset + aligned > 4096u) return nullptr;
+        if (g_trampOffset + aligned > g_trampPageSize) return nullptr;
         uint8_t* ptr = g_trampPage + g_trampOffset;
         g_trampOffset += aligned;
         return ptr;
+    }
+
+    bool finalizeTrampolines() {
+        if (!g_trampPage || g_trampOffset == 0) return true;
+        __builtin___clear_cache(reinterpret_cast<char*>(g_trampPage),
+                                reinterpret_cast<char*>(g_trampPage + g_trampOffset));
+        if (mprotect(g_trampPage, g_trampPageSize, PROT_READ | PROT_EXEC) != 0) {
+            LOGI("finalizeTrampolines mprotect(RX) failed; trying RWX fallback");
+            if (mprotect(g_trampPage, g_trampPageSize,
+                         PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+                return false;
+            }
+        }
+        g_trampFinalized = true;
+        return true;
     }
 
     bool writeThumbJump8(uintptr_t targetAddr, uintptr_t hookPtr) {

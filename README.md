@@ -8,7 +8,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list of fixes and changes from the
 
 ## APK Variants
 
-Download prebuilt APKs from the [Releases](https://github.com/Dreth-Ma5ter/zombie-cafe-resurrected/releases) page (or `ZombieCafe-Resurrected-APKs` CI artifact). GitHub Actions builds two signed `armeabi` APK variants:
+Download prebuilt APKs from the [Releases](https://github.com/Dreth-Ma5ter/zombie-cafe-resurrected/releases) page (or `ZombieCafe-Resurrected-APKs` CI artifact). GitHub Actions builds two signed `armeabi-v7a` APK variants:
 
 | Variant | Artifact File | Differences |
 | --- | --- | --- |
@@ -47,15 +47,15 @@ cmake -S src/lib/cpp -B src/lib/cpp/build \
 cmake --build src/lib/cpp/build
 
 go run ./tool/build_tool/ -i src/ -o build/
-python3 tool/patch_en_lib.py build/lib/armeabi/libZombieCafeAndroid.so build/lib/armeabi/libZombieCafeAndroid.so
-cp src/lib/cpp/build/libZombieCafeExtension.so build/lib/armeabi/libZombieCafeExtension.so
+python3 tool/patch_en_lib.py build/lib/armeabi-v7a/libZombieCafeAndroid.so build/lib/armeabi-v7a/libZombieCafeAndroid.so
+cp src/lib/cpp/build/libZombieCafeExtension.so build/lib/armeabi-v7a/libZombieCafeExtension.so
 
 apktool b build -o build/out/unsigned.apk
 zipalign -p -f 4 build/out/unsigned.apk build/out/aligned.apk
 apksigner sign --ks debug.keystore --ks-pass pass:zombiecafe --key-pass pass:zombiecafe --ks-key-alias alias_name --out build/out/ZombieCafe-Resurrected.apk build/out/aligned.apk
 ```
 
-*Note: `libZombieCafeAndroid.so` is a prebuilt 32-bit ARM shared object, so `armeabi` / `armeabi-v7a` ABI is required.*
+*Note: `libZombieCafeAndroid.so` is a prebuilt 32-bit ARM shared object, so 32-bit ARM support (`armeabi-v7a` hardware support or Android translator such as Tango) is required.*
 
 ## Contributors
 

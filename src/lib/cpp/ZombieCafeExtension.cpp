@@ -101,5 +101,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
   __builtin___clear_cache((char*)(base + 0x13d530), (char*)(base + 0x13d9f2));
   installRandomMapCafes(base);
   installSaveBackup(base, vm);
+  Memory::finalizeTrampolines();
   return JNI_VERSION_1_4;
 }

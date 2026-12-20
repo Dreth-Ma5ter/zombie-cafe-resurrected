@@ -60,8 +60,8 @@ jobs:
 
           BUILD_TOOLS="$(ls -d "$SDK_ROOT/build-tools/"* 2>/dev/null | sort -V | tail -n1 || true)"
           if [ -z "$BUILD_TOOLS" ] || [ ! -x "$BUILD_TOOLS/apksigner" ] || [ ! -x "$BUILD_TOOLS/zipalign" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;34.0.0" >/dev/null
-            BUILD_TOOLS="$SDK_ROOT/build-tools/34.0.0"
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;35.0.0" >/dev/null
+            BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
           fi
           echo "BUILD_TOOLS=$BUILD_TOOLS" >> "$GITHUB_ENV"
 
@@ -69,7 +69,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pngquant optipng
-          APKTOOL_VER="2.11.1"
+          APKTOOL_VER="2.12.1"
           curl -fsSL -o /tmp/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"
           printf '#!/usr/bin/env bash\nexec java -jar /tmp/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
           sudo chmod +x /usr/local/bin/apktool
@@ -107,7 +107,7 @@ jobs:
 
       - name: Apply native patches (DT_TEXTREL, raid-resume UAF, MD5/UTF8 overflows, map raid isolation)
         run: |
-          python3 tool/patch_en_lib.py build/lib/armeabi/libZombieCafeAndroid.so build/lib/armeabi/libZombieCafeAndroid.so
+          python3 tool/patch_en_lib.py build/lib/armeabi-v7a/libZombieCafeAndroid.so build/lib/armeabi-v7a/libZombieCafeAndroid.so
           perl -pi -e "s/: '([0-9]+)'/: \$1/g" build/apktool.yml
           rm -f build/assets/images/Makefile build/assets/images/make_4444
 
@@ -125,7 +125,7 @@ jobs:
             set -- $pair
             VARIANT="$1"
             OUT_APK="$2"
-            cp "src/lib/cpp/build-$VARIANT/libZombieCafeExtension.so" build/lib/armeabi/libZombieCafeExtension.so
+            cp "src/lib/cpp/build-$VARIANT/libZombieCafeExtension.so" build/lib/armeabi-v7a/libZombieCafeExtension.so
             apktool b build -o "build/out/${VARIANT}-unsigned.apk"
             "$BUILD_TOOLS/zipalign" -p -f 4 "build/out/${VARIANT}-unsigned.apk" "build/out/${VARIANT}-aligned.apk"
             "$BUILD_TOOLS/apksigner" sign \
